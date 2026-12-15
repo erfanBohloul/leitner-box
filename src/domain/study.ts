@@ -12,6 +12,10 @@ export type AnswerCardResult =
   | { ok: true; store: LeitnerStore; finishedSession: StudySession | null }
   | { ok: false; reason: 'no-active-session' | 'card-not-found' };
 
+export type EndSessionResult =
+  | { ok: true; store: LeitnerStore; finishedSession: StudySession }
+  | { ok: false; reason: 'no-active-session' };
+
 function generateSessionId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -184,6 +188,26 @@ export function answerCurrentCard(
       ...store,
       cards: nextCards,
       activeSession: nextSession,
+    },
+  };
+}
+
+/**
+ * End the active study session early without altering unanswered cards.
+ * Clears activeSession so another session can be started afterwards.
+ */
+export function endStudySessionEarly(store: LeitnerStore): EndSessionResult {
+  if (store.activeSession === null) {
+    return { ok: false, reason: 'no-active-session' };
+  }
+
+  const finishedSession = store.activeSession;
+  return {
+    ok: true,
+    finishedSession,
+    store: {
+      ...store,
+      activeSession: null,
     },
   };
 }

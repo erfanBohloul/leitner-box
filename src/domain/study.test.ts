@@ -8,6 +8,7 @@ import {
 } from './storage';
 import {
   answerCurrentCard,
+  endStudySessionEarly,
   getCurrentStudyCard,
   getNearestUpcomingReviewAt,
   startStudySession,
@@ -192,5 +193,92 @@ describe('study session Stage 2: answering and leaving mid-session', () => {
     expect(reloadedC2?.nextReviewAt).toBe(2_000);
     expect(reloadedC3?.box).toBe(1);
     expect(reloadedC3?.nextReviewAt).toBe(3_000);
+  });
+});
+
+describe('study session Stage 3: ending normally and early', () => {
+  it('completes normally after the last card, clears activeSession, and counts box changes accurately', () => {
+    let store = makeStoreWithDeck();
+    const c1 = createStandardCard(store, 'deck-1', 'Q1', 'A1', 1_000, 'c1');
+    if (!c1.ok) throw new Error('card failed');
+    const c2 = createStandardCard(c1.store, 'deck-1', 'Q2', 'A2', 2_000, 'c2');
+    if (!c2.ok) throw new Error('card failed');
+
+    // Box 1 wrong stays Box 1 (boxChanged = false); Box 1 right moves to Box 2 (boxChanged = true)
+    const started = startStudySession(c2.store, 'deck-1', 5_000, 's1');
+    if (!started.ok) throw new Error('start failed');
+    store = started.store;
+
+    const first = answerCurrentCard(store, false, 6_000);
+    if (!first.ok) throw new Error('answer 1 failed');
+    expect(first.finishedSession).toBeNull();
+
+    const second = answerCurrentCard(first.store, true, 7_000);
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+
+    expect(second.store.activeSession).toBeNull();
+    expect(second.finishedSession).toEqual({
+      id: 's1',
+      deckId: 'deck-1',
+      cardIds: ['c1', 'c2'],
+      currentIndex: 1,
+      isTimed: false,
+      startedAt: 5_000,
+      correctCount: 1,
+      wrongCount: 1,
+      boxChangedCount: 1,
+      timedOutCount: 0,
+    });
+  });
+
+  it('ends a session early, leaves unanswered cards untouched, and frees the single-session lock', () => {
+    let store = makeStoreWithDeck();
+    const deck2 = createDeck(store, 'Math', 1_000, 'deck-2');
+    if (!deck2.ok) throw new Error('deck failed');
+    const c1 = createStandardCard(deck2.store, 'deck-1', 'Q1', 'A1', 1_000, 'c1');
+    if (!c1.ok) throw new Error('card failed');
+    const c2 = createStandardCard(c1.store, 'deck-1', 'Q2', 'A2', 2_000, 'c2');
+    if (!c2.ok) throw new Error('card failed');
+    const c3 = createStandardCard(c2.store, 'deck-2', 'Q3', 'A3', 2_000, 'c3');
+    if (!c3.ok) throw new Error('card failed');
+
+    expect(endStudySessionEarly(c3.store)).toEqual({
+      ok: false,
+      reason: 'no-active-session',
+    });
+
+    const started = startStudySession(c3.store, 'deck-1', 5_000, 's1');
+    if (!started.ok) throw new Error('start failed');
+
+    const afterOne = answerCurrentCard(started.store, true, 6_000);
+    if (!afterOne.ok) throw new Error('answer failed');
+
+    const ended = endStudySessionEarly(afterOne.store);
+    expect(ended.ok).toBe(true);
+    if (!ended.ok) return;
+
+    expect(ended.store.activeSession).toBeNull();
+    expect(ended.finishedSession).toEqual({
+      id: 's1',
+      deckId: 'deck-1',
+      cardIds: ['c1', 'c2'],
+      currentIndex: 1,
+      isTimed: false,
+      startedAt: 5_000,
+      correctCount: 1,
+      wrongCount: 0,
+      boxChangedCount: 1,
+      timedOutCount: 0,
+    });
+
+    // Unanswered c2 still has box 1 and original nextReviewAt 2_000
+    const untouchedC2 = ended.store.cards.find((c) => c.id === 'c2');
+    expect(untouchedC2?.box).toBe(1);
+    expect(untouchedC2?.nextReviewAt).toBe(2_000);
+
+    // Another deck can now start its own session
+    const nextStart = startStudySession(ended.store, 'deck-2', 7_000, 's2');
+    expect(nextStart.ok).toBe(true);
   });
 });
