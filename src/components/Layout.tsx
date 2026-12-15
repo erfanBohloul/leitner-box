@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
+import { useStore } from '../state/StoreContext';
 import './Layout.css';
 
 interface LayoutProps {
@@ -8,6 +9,8 @@ interface LayoutProps {
 
 /** Shared navigation shell and responsive container for all application views. */
 export function Layout({ children }: LayoutProps) {
+  const { warnings, dismissWarnings } = useStore();
+
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -38,7 +41,28 @@ export function Layout({ children }: LayoutProps) {
           </nav>
         </div>
       </header>
-      <main className="app-main">{children}</main>
+      <main className="app-main">
+        {warnings.length > 0 && (
+          <div className="storage-alert" role="alert">
+            <div className="storage-alert-content">
+              <strong>Storage notice:</strong>
+              <ul>
+                {warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+            <button
+              type="button"
+              className="storage-alert-dismiss"
+              onClick={dismissWarnings}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }
