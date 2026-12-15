@@ -22,10 +22,25 @@ import {
   saveStoreToStorage,
   type LoadStoreResult,
 } from '../domain/storage';
-import type { LeitnerStore, Settings } from '../domain/types';
+import {
+  answerCurrentCard as answerCurrentCardAction,
+  buildSessionSummary,
+  endStudySessionEarly as endStudySessionEarlyAction,
+  startStudySession as startStudySessionAction,
+  type StartSessionResult,
+} from '../domain/study';
+import type { LeitnerStore, SessionSummary, Settings } from '../domain/types';
 
 export type ActionResult =
   | { ok: true }
+  | { ok: false; error: string };
+
+export type AnswerResult =
+  | { ok: true; summary: SessionSummary | null }
+  | { ok: false; error: string };
+
+export type EndEarlyResult =
+  | { ok: true; summary: SessionSummary }
   | { ok: false; error: string };
 
 interface StoreContextValue {
@@ -47,6 +62,9 @@ interface StoreContextValue {
     answer: string
   ) => ActionResult;
   deleteCard: (cardId: string) => ActionResult;
+  startStudySession: (deckId: string) => StartSessionResult;
+  answerCurrentCard: (knewIt: boolean) => AnswerResult;
+  endStudySessionEarly: () => EndEarlyResult;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -64,17 +82,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   storeRef.current = store;
   const shouldPersistRef = useRef(false);
 
-  const commitStoreUpdate = useCallback(
-    (updater: (prev: LeitnerStore) => LeitnerStore) => {
-      shouldPersistRef.current = true;
-      setStore((prev) => {
-        const next = updater(prev);
-        storeRef.current = next;
-        return next;
-      });
-    },
-    []
-  );
+  const commitStore = useCallback((nextStore: LeitnerStore) => {
+    storeRef.current = nextStore;
+    shouldPersistRef.current = true;
+    setStore(nextStore);
+  }, []);
 
   const applyMutation = useCallback(
     (mutate: (current: LeitnerStore) => StoreMutationResult): ActionResult => {
@@ -82,12 +94,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!outcome.ok) {
         return { ok: false, error: outcome.error };
       }
-      storeRef.current = outcome.store;
-      shouldPersistRef.current = true;
-      setStore(outcome.store);
+      commitStore(outcome.store);
       return { ok: true };
     },
-    []
+    [commitStore]
   );
 
   useEffect(() => {
@@ -104,15 +114,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const updateSettings = useCallback(
     (patch: Partial<Settings>) => {
-      commitStoreUpdate((prev) => ({
-        ...prev,
-        settings: {
-          ...prev.settings,
-          ...patch,
-        },
-      }));
+      shouldPersistRef.current = true;
+      setStore((prev) => {
+        const next: LeitnerStore = {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            ...patch,
+          },
+        };
+        storeRef.current = next;
+        return next;
+      });
     },
-    [commitStoreUpdate]
+    []
   );
 
   const createDeck = useCallback(
@@ -154,6 +169,52 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [applyMutation]
   );
 
+  const startStudySession = useCallback(
+    (deckId: string): StartSessionResult => {
+      const result = startStudySessionAction(storeRef.current, deckId);
+      if (result.ok) {
+        commitStore(result.store);
+      }
+      return result;
+    },
+    [commitStore]
+  );
+
+  const answerCurrentCard = useCallback(
+    (knewIt: boolean): AnswerResult => {
+      const now = Date.now();
+      const result = answerCurrentCardAction(storeRef.current, knewIt, now);
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: 'Could not record answer for the active card.',
+        };
+      }
+      commitStore(result.store);
+      return {
+        ok: true,
+        summary:
+          result.finishedSession !== null
+            ? buildSessionSummary(result.finishedSession, now)
+            : null,
+      };
+    },
+    [commitStore]
+  );
+
+  const endStudySessionEarly = useCallback((): EndEarlyResult => {
+    const now = Date.now();
+    const result = endStudySessionEarlyAction(storeRef.current);
+    if (!result.ok) {
+      return { ok: false, error: 'No active study session to end.' };
+    }
+    commitStore(result.store);
+    return {
+      ok: true,
+      summary: buildSessionSummary(result.finishedSession, now),
+    };
+  }, [commitStore]);
+
   const dismissWarnings = useCallback(() => {
     setWarnings([]);
     setSaveError(null);
@@ -175,6 +236,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         createStandardCard,
         updateStandardCard,
         deleteCard,
+        startStudySession,
+        answerCurrentCard,
+        endStudySessionEarly,
       }}
     >
       {children}
