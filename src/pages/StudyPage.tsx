@@ -1,17 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { TIMED_CARD_DURATION_MS } from '../domain/constants';
 import { getDueCardsSorted } from '../domain/leitner';
 import {
   formatSessionDuration,
   getCurrentStudyCard,
   getNearestUpcomingReviewAt,
+  getRemainingSecondsCeil,
+  getRemainingTimeMs,
   getSuccessPercentage,
+  isTimedWarningActive,
 } from '../domain/study';
 import type { SessionSummary } from '../domain/types';
 import { useStore } from '../state/StoreContext';
 import './StudyPage.css';
 
-/** Focused study session view supporting starting, mid-session resume, early exit, and summary. */
+interface CardTimerState {
+  cardKey: string;
+  remainingMs: number;
+}
+
+/** Focused study session view supporting starting, timed mode, mid-session resume, early exit, and summary. */
 export function StudyPage() {
   const { deckId } = useParams();
   const {
@@ -24,9 +33,56 @@ export function StudyPage() {
   const [revealed, setRevealed] = useState(false);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [timedModeSelection, setTimedModeSelection] = useState<boolean>(
+    store.settings.timedModeDefault
+  );
 
   const activeSession = store.activeSession;
   const activeIndex = activeSession?.currentIndex ?? -1;
+  const deck = store.decks.find((item) => item.id === deckId);
+  const currentCard =
+    deck !== undefined &&
+    activeSession !== null &&
+    activeSession.deckId === deck.id
+      ? getCurrentStudyCard(store)
+      : null;
+
+  const activeCardKey =
+    activeSession !== null &&
+    deck !== undefined &&
+    activeSession.deckId === deck.id &&
+    currentCard !== null
+      ? `${activeSession.id}:${activeSession.currentIndex}:${currentCard.id}`
+      : null;
+
+  const [timerState, setTimerState] = useState<CardTimerState>({
+    cardKey: '',
+    remainingMs: TIMED_CARD_DURATION_MS,
+  });
+
+  const lockedCardKeyRef = useRef<string | null>(null);
+  const timeoutHandlerRef = useRef<
+    (expectedCardId: string, cardKey: string) => void
+  >(() => {});
+
+  timeoutHandlerRef.current = (expectedCardId: string, cardKey: string) => {
+    if (lockedCardKeyRef.current === cardKey) {
+      return;
+    }
+    lockedCardKeyRef.current = cardKey;
+    setErrorMessage(null);
+    const result = answerCurrentCard(false, {
+      expectedCardId,
+      timedOut: true,
+    });
+    if (!result.ok) {
+      setErrorMessage(result.error);
+      return;
+    }
+    if (result.summary !== null) {
+      setSummary(result.summary);
+    }
+  };
 
   useEffect(() => {
     setSummary(null);
@@ -35,10 +91,57 @@ export function StudyPage() {
   }, [deckId]);
 
   useEffect(() => {
-    setRevealed(false);
-  }, [activeIndex]);
+    setTimedModeSelection(store.settings.timedModeDefault);
+  }, [store.settings.timedModeDefault, deckId]);
 
-  const deck = store.decks.find((item) => item.id === deckId);
+  useEffect(() => {
+    setRevealed(false);
+  }, [activeIndex, activeSession?.id]);
+
+  useEffect(() => {
+    if (
+      activeSession === null ||
+      !activeSession.isTimed ||
+      deck === undefined ||
+      activeSession.deckId !== deck.id ||
+      currentCard === null ||
+      activeCardKey === null
+    ) {
+      return;
+    }
+
+    const expectedCardId = currentCard.id;
+    const cardKey = activeCardKey;
+    const deadlineMs = Date.now() + TIMED_CARD_DURATION_MS;
+    setTimerState({ cardKey, remainingMs: TIMED_CARD_DURATION_MS });
+
+    let intervalId = 0;
+
+    function syncRemaining() {
+      const nextRemaining = getRemainingTimeMs(deadlineMs, Date.now());
+      setTimerState({ cardKey, remainingMs: nextRemaining });
+      if (nextRemaining === 0) {
+        window.clearInterval(intervalId);
+        timeoutHandlerRef.current(expectedCardId, cardKey);
+      }
+    }
+
+    intervalId = window.setInterval(syncRemaining, 100);
+    document.addEventListener('visibilitychange', syncRemaining);
+    window.addEventListener('focus', syncRemaining);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', syncRemaining);
+      window.removeEventListener('focus', syncRemaining);
+    };
+  }, [
+    activeCardKey,
+    activeSession?.isTimed,
+    activeSession?.deckId,
+    deck?.id,
+    currentCard?.id,
+  ]);
 
   if (deck === undefined) {
     return (
@@ -60,7 +163,8 @@ export function StudyPage() {
     if (deck === undefined) return;
     setErrorMessage(null);
     setSummary(null);
-    const result = startStudySession(deck.id);
+    lockedCardKeyRef.current = null;
+    const result = startStudySession(deck.id, timedModeSelection);
     if (!result.ok) {
       if (result.reason === 'none-due') {
         setErrorMessage(
@@ -77,8 +181,22 @@ export function StudyPage() {
   }
 
   function handleAnswer(knewIt: boolean) {
+    if (
+      activeSession === null ||
+      currentCard === null ||
+      activeCardKey === null
+    ) {
+      return;
+    }
+    if (lockedCardKeyRef.current === activeCardKey) {
+      return;
+    }
+    lockedCardKeyRef.current = activeCardKey;
     setErrorMessage(null);
-    const result = answerCurrentCard(knewIt);
+
+    const result = answerCurrentCard(knewIt, {
+      expectedCardId: currentCard.id,
+    });
     if (!result.ok) {
       setErrorMessage(result.error);
       return;
@@ -98,7 +216,7 @@ export function StudyPage() {
     setSummary(result.summary);
   }
 
-  // Stage 4: Summary view after completion or early exit
+  // Summary view after completion or early exit
   if (summary !== null && summary.deckId === deck.id) {
     const successRate = getSuccessPercentage(
       summary.correctCount,
@@ -171,7 +289,7 @@ export function StudyPage() {
     );
   }
 
-  // Stage 1 / Single-session guard: another deck already has an unfinished session
+  // Single-session guard: another deck already has an unfinished session
   if (activeSession !== null && activeSession.deckId !== deck.id) {
     const activeDeck = store.decks.find(
       (item) => item.id === activeSession.deckId
@@ -219,9 +337,8 @@ export function StudyPage() {
     );
   }
 
-  // Stage 2 & 3: Active session for this deck
+  // Active session for this deck
   if (activeSession !== null && activeSession.deckId === deck.id) {
-    const currentCard = getCurrentStudyCard(store);
     if (currentCard === null) {
       return (
         <section className="card-panel study-container">
@@ -245,6 +362,13 @@ export function StudyPage() {
       );
     }
 
+    const effectiveRemainingMs =
+      timerState.cardKey === activeCardKey
+        ? timerState.remainingMs
+        : TIMED_CARD_DURATION_MS;
+    const remainingSeconds = getRemainingSecondsCeil(effectiveRemainingMs);
+    const showTimedWarning = isTimedWarningActive(effectiveRemainingMs);
+
     return (
       <div className="study-container">
         <div className="study-topbar">
@@ -261,6 +385,20 @@ export function StudyPage() {
             <span className="badge badge-wrong">
               Wrong: {activeSession.wrongCount}
             </span>
+            {activeSession.isTimed && (
+              <span
+                role="timer"
+                aria-live="polite"
+                className={
+                  showTimedWarning
+                    ? 'badge timer-badge timer-badge-warning'
+                    : 'badge timer-badge'
+                }
+              >
+                Time left: {remainingSeconds}s
+                {showTimedWarning ? ' — Hurry!' : ''}
+              </span>
+            )}
           </div>
         </div>
 
@@ -323,7 +461,7 @@ export function StudyPage() {
     );
   }
 
-  // Stage 1: Pre-start screen when no unfinished session exists
+  // Pre-start screen when no unfinished session exists
   const now = Date.now();
   const deckCards = store.cards.filter((card) => card.deckId === deck.id);
   const dueCards = getDueCardsSorted(deckCards, now);
@@ -387,6 +525,14 @@ export function StudyPage() {
         {dueCards.length === 1 ? 'card is' : 'cards are'} due for review
         (ordered oldest-due first).
       </p>
+      <label className="study-timed-toggle">
+        <input
+          type="checkbox"
+          checked={timedModeSelection}
+          onChange={(event) => setTimedModeSelection(event.target.checked)}
+        />
+        <span>Timed Mode (15 seconds per card)</span>
+      </label>
       {errorMessage !== null && (
         <p className="form-error" role="alert">
           {errorMessage}

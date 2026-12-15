@@ -1,3 +1,4 @@
+import { TIMED_WARNING_THRESHOLD_MS } from './constants';
 import { applyReviewOutcome, getDueCardsSorted } from './leitner';
 import type {
   Flashcard,
@@ -15,7 +16,12 @@ export type StartSessionResult =
 
 export type AnswerCardResult =
   | { ok: true; store: LeitnerStore; finishedSession: StudySession | null }
-  | { ok: false; reason: 'no-active-session' | 'card-not-found' };
+  | { ok: false; reason: 'no-active-session' | 'card-not-found' | 'stale-card' };
+
+export interface AnswerCardOptions {
+  expectedCardId?: string;
+  timedOut?: boolean;
+}
 
 export type EndSessionResult =
   | { ok: true; store: LeitnerStore; finishedSession: StudySession }
@@ -57,7 +63,8 @@ export function startStudySession(
   store: LeitnerStore,
   deckId: string,
   now: number = Date.now(),
-  sessionId: string = generateSessionId()
+  sessionId: string = generateSessionId(),
+  isTimed: boolean = store.settings.timedModeDefault
 ): StartSessionResult {
   const deckExists = store.decks.some((deck) => deck.id === deckId);
   if (!deckExists) {
@@ -95,7 +102,7 @@ export function startStudySession(
     deckId,
     cardIds: dueCards.map((card) => card.id),
     currentIndex: 0,
-    isTimed: false,
+    isTimed,
     startedAt: now,
     correctCount: 0,
     wrongCount: 0,
@@ -133,7 +140,8 @@ export function getCurrentStudyCard(store: LeitnerStore): Flashcard | null {
 export function answerCurrentCard(
   store: LeitnerStore,
   knewIt: boolean,
-  now: number = Date.now()
+  now: number = Date.now(),
+  options?: AnswerCardOptions
 ): AnswerCardResult {
   const session = store.activeSession;
   if (session === null) {
@@ -141,6 +149,13 @@ export function answerCurrentCard(
   }
 
   const currentCardId = session.cardIds[session.currentIndex];
+  if (
+    options?.expectedCardId !== undefined &&
+    currentCardId !== options.expectedCardId
+  ) {
+    return { ok: false, reason: 'stale-card' };
+  }
+
   const currentCard =
     currentCardId !== undefined
       ? store.cards.find((card) => card.id === currentCardId)
@@ -150,9 +165,12 @@ export function answerCurrentCard(
     return { ok: false, reason: 'card-not-found' };
   }
 
+  const timedOut = options?.timedOut === true;
+  const effectiveKnewIt = timedOut ? false : knewIt;
+
   const { updatedCard, boxChanged } = applyReviewOutcome(
     currentCard,
-    knewIt,
+    effectiveKnewIt,
     store.settings,
     now
   );
@@ -163,9 +181,10 @@ export function answerCurrentCard(
 
   const updatedCountsSession: StudySession = {
     ...session,
-    correctCount: session.correctCount + (knewIt ? 1 : 0),
-    wrongCount: session.wrongCount + (knewIt ? 0 : 1),
+    correctCount: session.correctCount + (effectiveKnewIt ? 1 : 0),
+    wrongCount: session.wrongCount + (effectiveKnewIt ? 0 : 1),
     boxChangedCount: session.boxChangedCount + (boxChanged ? 1 : 0),
+    timedOutCount: session.timedOutCount + (timedOut ? 1 : 0),
   };
 
   const nextIndex = session.currentIndex + 1;
@@ -263,4 +282,19 @@ export function formatSessionDuration(
     return `${minutes}m ${seconds}s`;
   }
   return `${seconds}s`;
+}
+
+/** Compute clamped remaining milliseconds from a wall-clock deadline. */
+export function getRemainingTimeMs(deadlineMs: number, now: number): number {
+  return Math.max(0, deadlineMs - now);
+}
+
+/** Convert remaining milliseconds to whole display seconds rounded up. */
+export function getRemainingSecondsCeil(remainingMs: number): number {
+  return Math.max(0, Math.ceil(remainingMs / 1000));
+}
+
+/** Return true during the final 5-second warning window of timed mode. */
+export function isTimedWarningActive(remainingMs: number): boolean {
+  return remainingMs <= TIMED_WARNING_THRESHOLD_MS;
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Layout } from '../components/Layout';
 import { createEmptyStore, STORAGE_KEY } from '../domain/constants';
 import { createDeck, createStandardCard } from '../domain/decks';
@@ -112,5 +112,122 @@ describe('StudyPage normal flow UI', () => {
     renderStudyRoute('/study/deck-2');
     expect(screen.getByRole('heading', { name: 'Unfinished Session Active' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Resume History Session/i })).toBeTruthy();
+  });
+});
+
+describe('StudyPage Task 6: timed mode (15s per card)', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('counts down 15s, activates 5s warning, auto-records wrong on timeout, and shows timedOutCount on summary', () => {
+    seedStore(createTwoCardStore());
+    renderStudyRoute('/study/deck-1');
+
+    fireEvent.click(screen.getByLabelText(/Timed Mode \(15 seconds per card\)/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+
+    const timer = screen.getByRole('timer');
+    expect(timer.textContent).toContain('Time left: 15s');
+    expect(timer.className).not.toContain('timer-badge-warning');
+
+    // After 10 seconds -> 5s remaining triggers visual warning
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByRole('timer').textContent).toContain('Time left: 5s');
+    expect(screen.getByRole('timer').className).toContain('timer-badge-warning');
+
+    // After 5 more seconds -> Card 1 times out as wrong and advances to Card 2 with fresh 15s
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(screen.getByText('Card 2 of 2')).toBeTruthy();
+    expect(screen.getByText('Wrong: 1')).toBeTruthy();
+    expect(screen.getByRole('timer').textContent).toContain('Time left: 15s');
+    expect(screen.getByRole('timer').className).not.toContain('timer-badge-warning');
+
+    // Card 2 answered correctly before timeout
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+
+    expect(screen.getByText(/Session Summary/i)).toBeTruthy();
+    expect(screen.getByText('Timed Out')).toBeTruthy();
+    expect(screen.getByText('50%')).toBeTruthy();
+  });
+
+  it('uses wall-clock time across throttled browser tab switches', () => {
+    seedStore(createTwoCardStore());
+    renderStudyRoute('/study/deck-1');
+
+    fireEvent.click(screen.getByLabelText(/Timed Mode/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+    expect(screen.getByText('Card 1 of 2')).toBeTruthy();
+
+    // Simulate background tab throttling where setInterval paused while 16s elapsed
+    act(() => {
+      vi.setSystemTime(Date.now() + 16_000);
+      fireEvent(document, new Event('visibilitychange'));
+    });
+
+    expect(screen.getByText('Card 2 of 2')).toBeTruthy();
+    expect(screen.getByText('Wrong: 1')).toBeTruthy();
+  });
+
+  it('prevents duplicate answers on rapid double-clicks', () => {
+    seedStore(createTwoCardStore());
+    renderStudyRoute('/study/deck-1');
+
+    fireEvent.click(screen.getByLabelText(/Timed Mode/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+
+    const knewItBtn = screen.getByRole('button', { name: 'I knew it' });
+    fireEvent.click(knewItBtn);
+    fireEvent.click(knewItBtn);
+
+    // Must advance only once to Card 2 (not skip Card 2 into summary)
+    expect(screen.getByText('Card 2 of 2')).toBeTruthy();
+    expect(screen.getByText('Correct: 1')).toBeTruthy();
+    expect(screen.getByText('Wrong: 0')).toBeTruthy();
+  });
+
+  it('resets the active card timer to 15s on reload and cleans up interval on unmount', () => {
+    seedStore(createTwoCardStore());
+    const view = renderStudyRoute('/study/deck-1');
+
+    fireEvent.click(screen.getByLabelText(/Timed Mode/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+
+    // Let 11 seconds elapse on Card 1 (down to 4s)
+    act(() => {
+      vi.advanceTimersByTime(11_000);
+    });
+    expect(screen.getByRole('timer').textContent).toContain('Time left: 4s');
+
+    // Simulate reload mid-session -> timer resets to 15s for Card 1
+    view.unmount();
+    const reloadedView = renderStudyRoute('/study/deck-1');
+    expect(screen.getByText('Card 1 of 2')).toBeTruthy();
+    expect(screen.getByRole('timer').textContent).toContain('Time left: 15s');
+
+    // Unmount early and advance 20s -> interval was cleaned up, no timeout recorded
+    reloadedView.unmount();
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    const savedRaw = window.localStorage.getItem(STORAGE_KEY);
+    expect(savedRaw).not.toBeNull();
+    if (savedRaw !== null) {
+      expect(savedRaw).toContain('"wrongCount":0');
+      expect(savedRaw).toContain('"timedOutCount":0');
+    }
   });
 });

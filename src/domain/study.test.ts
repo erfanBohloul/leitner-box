@@ -13,7 +13,10 @@ import {
   formatSessionDuration,
   getCurrentStudyCard,
   getNearestUpcomingReviewAt,
+  getRemainingSecondsCeil,
+  getRemainingTimeMs,
   getSuccessPercentage,
+  isTimedWarningActive,
   startStudySession,
 } from './study';
 import type { LeitnerStore } from './types';
@@ -348,5 +351,91 @@ describe('study session Stage 4: summarizing', () => {
     expect(formatSessionDuration(0, 75_000)).toBe('1m 15s');
     expect(formatSessionDuration(0, 3_665_000)).toBe('1h 1m 5s');
     expect(formatSessionDuration(20_000, 10_000)).toBe('0s');
+  });
+});
+
+describe('study session Task 6: timed mode domain logic', () => {
+  it('respects explicit isTimed flag and timedModeDefault setting on start', () => {
+    let store = makeStoreWithDeck();
+    store = {
+      ...store,
+      settings: { ...store.settings, timedModeDefault: true },
+    };
+    const c1 = createStandardCard(store, 'deck-1', 'Q1', 'A1', 1_000, 'c1');
+    if (!c1.ok) throw new Error('card failed');
+
+    const defaultTimed = startStudySession(c1.store, 'deck-1', 2_000, 's1');
+    expect(defaultTimed.ok).toBe(true);
+    if (!defaultTimed.ok) return;
+    expect(defaultTimed.session.isTimed).toBe(true);
+
+    const overrideUntimed = startStudySession(
+      c1.store,
+      'deck-1',
+      2_000,
+      's2',
+      false
+    );
+    expect(overrideUntimed.ok).toBe(true);
+    if (!overrideUntimed.ok) return;
+    expect(overrideUntimed.session.isTimed).toBe(false);
+  });
+
+  it('records timeout as wrong, increments timedOutCount, and blocks stale duplicate submissions', () => {
+    let store = makeStoreWithDeck();
+    const c1 = createStandardCard(store, 'deck-1', 'Q1', 'A1', 1_000, 'c1');
+    if (!c1.ok) throw new Error('card failed');
+    const c2 = createStandardCard(c1.store, 'deck-1', 'Q2', 'A2', 2_000, 'c2');
+    if (!c2.ok) throw new Error('card failed');
+
+    // Start card 1 in Box 3 so timeout clearly resets it back to Box 1
+    store = {
+      ...c2.store,
+      cards: c2.store.cards.map((card) =>
+        card.id === 'c1' ? { ...card, box: 3 } : card
+      ),
+    };
+
+    const started = startStudySession(store, 'deck-1', 5_000, 's1', true);
+    if (!started.ok) throw new Error('start failed');
+
+    const timedOut = answerCurrentCard(started.store, true, 20_000, {
+      expectedCardId: 'c1',
+      timedOut: true,
+    });
+    expect(timedOut.ok).toBe(true);
+    if (!timedOut.ok) return;
+
+    const updatedC1 = timedOut.store.cards.find((c) => c.id === 'c1');
+    expect(updatedC1?.box).toBe(1);
+    expect(timedOut.store.activeSession?.wrongCount).toBe(1);
+    expect(timedOut.store.activeSession?.correctCount).toBe(0);
+    expect(timedOut.store.activeSession?.timedOutCount).toBe(1);
+    expect(timedOut.store.activeSession?.boxChangedCount).toBe(1);
+    expect(timedOut.store.activeSession?.currentIndex).toBe(1);
+
+    // Duplicate submission targeting c1 after advancing to c2 must be rejected cleanly
+    const duplicate = answerCurrentCard(timedOut.store, true, 20_050, {
+      expectedCardId: 'c1',
+    });
+    expect(duplicate).toEqual({ ok: false, reason: 'stale-card' });
+  });
+
+  it('computes wall-clock remaining ms, ceiling seconds, and 5-second warning boundaries', () => {
+    const deadline = 25_000;
+    expect(getRemainingTimeMs(deadline, 10_000)).toBe(15_000);
+    expect(getRemainingTimeMs(deadline, 25_000)).toBe(0);
+    expect(getRemainingTimeMs(deadline, 30_000)).toBe(0);
+
+    expect(getRemainingSecondsCeil(15_000)).toBe(15);
+    expect(getRemainingSecondsCeil(14_001)).toBe(15);
+    expect(getRemainingSecondsCeil(5_000)).toBe(5);
+    expect(getRemainingSecondsCeil(1)).toBe(1);
+    expect(getRemainingSecondsCeil(0)).toBe(0);
+
+    expect(isTimedWarningActive(5_001)).toBe(false);
+    expect(isTimedWarningActive(5_000)).toBe(true);
+    expect(isTimedWarningActive(1_000)).toBe(true);
+    expect(isTimedWarningActive(0)).toBe(true);
   });
 });

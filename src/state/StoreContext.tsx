@@ -27,6 +27,7 @@ import {
   buildSessionSummary,
   endStudySessionEarly as endStudySessionEarlyAction,
   startStudySession as startStudySessionAction,
+  type AnswerCardOptions,
   type StartSessionResult,
 } from '../domain/study';
 import type { LeitnerStore, SessionSummary, Settings } from '../domain/types';
@@ -62,8 +63,11 @@ interface StoreContextValue {
     answer: string
   ) => ActionResult;
   deleteCard: (cardId: string) => ActionResult;
-  startStudySession: (deckId: string) => StartSessionResult;
-  answerCurrentCard: (knewIt: boolean) => AnswerResult;
+  startStudySession: (deckId: string, isTimed?: boolean) => StartSessionResult;
+  answerCurrentCard: (
+    knewIt: boolean,
+    options?: AnswerCardOptions
+  ) => AnswerResult;
   endStudySessionEarly: () => EndEarlyResult;
 }
 
@@ -170,8 +174,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const startStudySession = useCallback(
-    (deckId: string): StartSessionResult => {
-      const result = startStudySessionAction(storeRef.current, deckId);
+    (deckId: string, isTimed?: boolean): StartSessionResult => {
+      const result = startStudySessionAction(
+        storeRef.current,
+        deckId,
+        Date.now(),
+        undefined,
+        isTimed
+      );
       if (result.ok) {
         commitStore(result.store);
       }
@@ -181,13 +191,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const answerCurrentCard = useCallback(
-    (knewIt: boolean): AnswerResult => {
+    (knewIt: boolean, options?: AnswerCardOptions): AnswerResult => {
       const now = Date.now();
-      const result = answerCurrentCardAction(storeRef.current, knewIt, now);
+      const result = answerCurrentCardAction(
+        storeRef.current,
+        knewIt,
+        now,
+        options
+      );
       if (!result.ok) {
         return {
           ok: false,
-          error: 'Could not record answer for the active card.',
+          error:
+            result.reason === 'stale-card'
+              ? 'This card was already submitted.'
+              : 'Could not record answer for the active card.',
         };
       }
       commitStore(result.store);
