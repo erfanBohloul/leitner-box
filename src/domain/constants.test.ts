@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   BOX_INTERVAL_UNITS,
   createEmptyStore,
-  DEFAULT_FILTER_CRITERIA,
   DEFAULT_SETTINGS,
   LEITNER_BOXES,
   MS_PER_DAY,
@@ -51,15 +50,5 @@ describe('domain constants and store defaults', () => {
     expect(storeB.settings.testModeMinutes).toBe(false);
     expect(storeA.decks).not.toBe(storeB.decks);
     expect(storeA.cards).not.toBe(storeB.cards);
-  });
-
-  it('provides clean default dynamic filter criteria', () => {
-    expect(DEFAULT_FILTER_CRITERIA).toEqual({
-      searchQuery: '',
-      status: 'all',
-      deckId: 'all',
-      box: 'all',
-      kind: 'all',
-    });
   });
 });

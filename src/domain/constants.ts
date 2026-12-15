@@ -1,5 +1,4 @@
 import type {
-  CardFilterCriteria,
   LeitnerBoxNumber,
   LeitnerStore,
   Settings,
@@ -29,14 +28,6 @@ export const STORAGE_KEY = 'leitner-box:v1';
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   testModeMinutes: false,
   timedModeDefault: false,
-};
-
-export const DEFAULT_FILTER_CRITERIA: Readonly<CardFilterCriteria> = {
-  searchQuery: '',
-  status: 'all',
-  deckId: 'all',
-  box: 'all',
-  kind: 'all',
 };
 
 /** Create a clean, empty initial store with default settings. */

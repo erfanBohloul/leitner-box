@@ -11,6 +11,7 @@
 ---
 
 ## 2. Architecture & State Rules
+- **One feature at a time:** Build strictly one task from `PRD.md` at a time. Do not add premature types, helpers, filter structures, or abstractions for later tasks until we actually implement that task.
 - **Separate Leitner logic from UI:** Keep box movement, interval math, due-date sorting, cloze parsing/diffing, and storage/JSON validation in pure TypeScript modules with zero React imports.
 - **Keep state local and minimal:** Hold form and transient UI state inside the component or nearest shared parent.
 - **Never overwrite source state when filtering:** Compute search/filter results as derived data; keep the full decks/cards lists intact.

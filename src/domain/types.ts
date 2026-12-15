@@ -82,24 +82,6 @@ export interface Settings {
   timedModeDefault: boolean;
 }
 
-/** Review readiness filter options on the All Cards view. */
-export type DueStatusFilter = 'all' | 'due' | 'not-due';
-
-/** Card type filter options on the All Cards view. */
-export type CardKindFilter = 'all' | CardKind;
-
-/** Box filter options on the All Cards view. */
-export type BoxFilter = 'all' | LeitnerBoxNumber;
-
-/** Dynamic filter criteria applied as derived state over all cards. */
-export interface CardFilterCriteria {
-  searchQuery: string;
-  status: DueStatusFilter;
-  deckId: string | 'all';
-  box: BoxFilter;
-  kind: CardKindFilter;
-}
-
 /** Root persisted client-side store saved in LocalStorage and used for JSON backup/restore. */
 export interface LeitnerStore {
   version: 1;

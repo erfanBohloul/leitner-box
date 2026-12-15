@@ -7,4 +7,5 @@ coverage/
 .env.local
 .env.*.local
 .DS_Store
+report.md
 تمرین دوم.pdf
