@@ -1,7 +1,7 @@
 # AGENTS.md — Engineering Rules & Guardrails
 
 ## 1. Tech Stack & Commands
-- **Stack:** React, TypeScript, Vite, `npm`, React Router, Vitest, plain CSS with CSS variables.
+- **Stack:** React, TypeScript, Vite, `npm`, React Router, Vitest (`@testing-library/react` + `jsdom` for UI/timer tests), plain CSS with CSS variables.
 - **Commands (once initialized):**
   - `npm run dev` — start local dev server
   - `npm test` — run test suite
@@ -24,7 +24,7 @@
 - **No `as` type assertions:** Do not use `as SomeType` (including `as unknown as ...`). Use proper narrowing and runtime type-guard functions instead.
 - **No `@ts-ignore` / `@ts-expect-error`:** Fix the underlying type mismatch instead of suppressing errors.
 - **No test/table tampering:** Never weaken test assertions or alter the 5-box Leitner specification to make failing tests pass.
-- **Clean git commits:** One task per commit with a clear, descriptive message (never vague messages like `update` or `final`).
+- **Clean git commits:** One task (or stage) per commit with a clear, descriptive message (never vague messages like `update` or `final`).
 
 ---
 

@@ -30,7 +30,7 @@ A 100% client-side **Leitner Box** flashcard web application built with React an
 Tasks are built sequentially from simplest to most complex.
 
 ### Task 1: Project Setup, Routing & Data Types
-- Scaffold Vite + React + TypeScript (`npm`), React Router, and test runner (`Vitest`).
+- Scaffold Vite + React + TypeScript (`npm`), React Router, and test tooling (`Vitest`, plus `@testing-library/react` and `jsdom` added before Task 6 for UI/timer tests).
 - Configure `.gitignore` and strict TypeScript config.
 - Define TypeScript `type`/`interface` definitions for `Deck`, `Flashcard`, `StudySession`, `Settings`, and CSS variable palette/layout shell.
 
