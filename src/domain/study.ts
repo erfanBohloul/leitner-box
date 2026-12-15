@@ -1,4 +1,4 @@
-import { getDueCardsSorted } from './leitner';
+import { applyReviewOutcome, getDueCardsSorted } from './leitner';
 import type { Flashcard, LeitnerStore, StudySession } from './types';
 
 export type StartSessionResult =
@@ -7,6 +7,10 @@ export type StartSessionResult =
   | { ok: false; reason: 'active-session-exists'; activeSession: StudySession }
   | { ok: false; reason: 'no-cards' }
   | { ok: false; reason: 'none-due'; nearestReviewAt: number };
+
+export type AnswerCardResult =
+  | { ok: true; store: LeitnerStore; finishedSession: StudySession | null }
+  | { ok: false; reason: 'no-active-session' | 'card-not-found' };
 
 function generateSessionId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -96,6 +100,90 @@ export function startStudySession(
     store: {
       ...store,
       activeSession: session,
+    },
+  };
+}
+
+/** Return the active flashcard for the current session index, or null if unavailable. */
+export function getCurrentStudyCard(store: LeitnerStore): Flashcard | null {
+  const session = store.activeSession;
+  if (session === null) {
+    return null;
+  }
+  const currentCardId = session.cardIds[session.currentIndex];
+  if (currentCardId === undefined) {
+    return null;
+  }
+  return store.cards.find((card) => card.id === currentCardId) ?? null;
+}
+
+/**
+ * Record an answer for the active card, persist its updated Leitner box and interval,
+ * and advance or finish the session. Remaining cards stay untouched.
+ */
+export function answerCurrentCard(
+  store: LeitnerStore,
+  knewIt: boolean,
+  now: number = Date.now()
+): AnswerCardResult {
+  const session = store.activeSession;
+  if (session === null) {
+    return { ok: false, reason: 'no-active-session' };
+  }
+
+  const currentCardId = session.cardIds[session.currentIndex];
+  const currentCard =
+    currentCardId !== undefined
+      ? store.cards.find((card) => card.id === currentCardId)
+      : undefined;
+
+  if (currentCard === undefined) {
+    return { ok: false, reason: 'card-not-found' };
+  }
+
+  const { updatedCard, boxChanged } = applyReviewOutcome(
+    currentCard,
+    knewIt,
+    store.settings,
+    now
+  );
+
+  const nextCards = store.cards.map((card) =>
+    card.id === currentCard.id ? updatedCard : card
+  );
+
+  const updatedCountsSession: StudySession = {
+    ...session,
+    correctCount: session.correctCount + (knewIt ? 1 : 0),
+    wrongCount: session.wrongCount + (knewIt ? 0 : 1),
+    boxChangedCount: session.boxChangedCount + (boxChanged ? 1 : 0),
+  };
+
+  const nextIndex = session.currentIndex + 1;
+  if (nextIndex >= session.cardIds.length) {
+    return {
+      ok: true,
+      finishedSession: updatedCountsSession,
+      store: {
+        ...store,
+        cards: nextCards,
+        activeSession: null,
+      },
+    };
+  }
+
+  const nextSession: StudySession = {
+    ...updatedCountsSession,
+    currentIndex: nextIndex,
+  };
+
+  return {
+    ok: true,
+    finishedSession: null,
+    store: {
+      ...store,
+      cards: nextCards,
+      activeSession: nextSession,
     },
   };
 }

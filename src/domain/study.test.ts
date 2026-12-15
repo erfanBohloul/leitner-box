@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyStore } from './constants';
+import { createEmptyStore, MS_PER_DAY } from './constants';
 import { createDeck, createStandardCard } from './decks';
-import { getNearestUpcomingReviewAt, startStudySession } from './study';
+import {
+  loadStoreFromStorage,
+  saveStoreToStorage,
+  type StorageBackend,
+} from './storage';
+import {
+  answerCurrentCard,
+  getCurrentStudyCard,
+  getNearestUpcomingReviewAt,
+  startStudySession,
+} from './study';
 import type { LeitnerStore } from './types';
 
 function makeStoreWithDeck(): LeitnerStore {
@@ -104,5 +114,83 @@ describe('study session Stage 1: starting', () => {
       reason: 'active-session-exists',
       activeSession: first.session,
     });
+  });
+});
+
+describe('study session Stage 2: answering and leaving mid-session', () => {
+  function createMemoryStorage(): StorageBackend {
+    const data: Record<string, string> = {};
+    return {
+      getItem(key: string): string | null {
+        return Object.prototype.hasOwnProperty.call(data, key)
+          ? data[key] ?? null
+          : null;
+      },
+      setItem(key: string, value: string): void {
+        data[key] = value;
+      },
+    };
+  }
+
+  it('returns error when answering without an active session', () => {
+    const store = makeStoreWithDeck();
+    expect(answerCurrentCard(store, true, 5_000)).toEqual({
+      ok: false,
+      reason: 'no-active-session',
+    });
+    expect(getCurrentStudyCard(store)).toBeNull();
+  });
+
+  it('persists answered card state and resumes mid-session on exact next card after reload', () => {
+    let store = makeStoreWithDeck();
+    const c1 = createStandardCard(store, 'deck-1', 'Q1', 'A1', 1_000, 'c1');
+    if (!c1.ok) throw new Error('card failed');
+    const c2 = createStandardCard(c1.store, 'deck-1', 'Q2', 'A2', 2_000, 'c2');
+    if (!c2.ok) throw new Error('card failed');
+    const c3 = createStandardCard(c2.store, 'deck-1', 'Q3', 'A3', 3_000, 'c3');
+    if (!c3.ok) throw new Error('card failed');
+
+    const started = startStudySession(c3.store, 'deck-1', 5_000, 's1');
+    if (!started.ok) throw new Error('start failed');
+    store = started.store;
+
+    expect(getCurrentStudyCard(store)?.id).toBe('c1');
+
+    // Answer Card 1 as known -> moves to Box 2, session moves to Card 2 (index 1)
+    const afterOne = answerCurrentCard(store, true, 6_000);
+    expect(afterOne.ok).toBe(true);
+    if (!afterOne.ok) return;
+    expect(afterOne.finishedSession).toBeNull();
+
+    // Simulate closing/reloading page mid-session via LocalStorage round-trip
+    const storage = createMemoryStorage();
+    expect(saveStoreToStorage(storage, afterOne.store)).toEqual({ ok: true });
+    const reloaded = loadStoreFromStorage(storage);
+    expect(reloaded.status).toBe('ok');
+
+    expect(getCurrentStudyCard(reloaded.store)?.id).toBe('c2');
+    expect(reloaded.store.activeSession).toEqual({
+      id: 's1',
+      deckId: 'deck-1',
+      cardIds: ['c1', 'c2', 'c3'],
+      currentIndex: 1,
+      isTimed: false,
+      startedAt: 5_000,
+      correctCount: 1,
+      wrongCount: 0,
+      boxChangedCount: 1,
+      timedOutCount: 0,
+    });
+
+    // Answered card c1 updated; unanswered c2 and c3 remain completely unchanged
+    const reloadedC1 = reloaded.store.cards.find((c) => c.id === 'c1');
+    const reloadedC2 = reloaded.store.cards.find((c) => c.id === 'c2');
+    const reloadedC3 = reloaded.store.cards.find((c) => c.id === 'c3');
+    expect(reloadedC1?.box).toBe(2);
+    expect(reloadedC1?.nextReviewAt).toBe(6_000 + 2 * MS_PER_DAY);
+    expect(reloadedC2?.box).toBe(1);
+    expect(reloadedC2?.nextReviewAt).toBe(2_000);
+    expect(reloadedC3?.box).toBe(1);
+    expect(reloadedC3?.nextReviewAt).toBe(3_000);
   });
 });
