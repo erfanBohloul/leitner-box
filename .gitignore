@@ -1,6 +1,9 @@
 node_modules/
 dist/
+coverage/
+.vite/
 *.log
+*.tsbuildinfo
 .env.local
 .env.*.local
 .DS_Store

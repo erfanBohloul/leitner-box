@@ -1,12 +1,12 @@
 # AGENTS.md — Engineering Rules & Guardrails
 
 ## 1. Tech Stack & Commands
-- **Stack:** React, TypeScript, Vite, `pnpm`, React Router, Vitest, plain CSS with CSS variables.
+- **Stack:** React, TypeScript, Vite, `npm`, React Router, Vitest, plain CSS with CSS variables.
 - **Commands (once initialized):**
-  - `pnpm dev` — start local dev server
-  - `pnpm test` — run test suite
-  - `pnpm typecheck` — run TypeScript compiler check (`tsc --noEmit`)
-  - `pnpm build` — run production build
+  - `npm run dev` — start local dev server
+  - `npm test` — run test suite
+  - `npm run typecheck` — run TypeScript compiler check (`tsc --noEmit`)
+  - `npm run build` — run production build
 
 ---
 
@@ -43,5 +43,5 @@
 For every task in `PRD.md`:
 1. Write/update unit or component tests covering normal behavior and edge cases.
 2. Implement the task cleanly following the rules above.
-3. Verify `pnpm test`, `pnpm typecheck`, and `pnpm build` all pass.
+3. Verify `npm test`, `npm run typecheck`, and `npm run build` all pass.
 4. Present the implementation and test results for review before marking the task done or moving on.

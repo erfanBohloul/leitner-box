@@ -30,7 +30,7 @@ A 100% client-side **Leitner Box** flashcard web application built with React an
 Tasks are built sequentially from simplest to most complex.
 
 ### Task 1: Project Setup, Routing & Data Types
-- Scaffold Vite + React + TypeScript (`pnpm`), React Router, and test runner (`Vitest`).
+- Scaffold Vite + React + TypeScript (`npm`), React Router, and test runner (`Vitest`).
 - Configure `.gitignore` and strict TypeScript config.
 - Define TypeScript `type`/`interface` definitions for `Deck`, `Flashcard`, `StudySession`, `Settings`, and CSS variable palette/layout shell.
 
@@ -66,7 +66,7 @@ Tasks are built sequentially from simplest to most complex.
 - Remain accurate across browser tab switches, prevent duplicate answer submissions (e.g., double-clicks or click at timeout), and reset the current card's 15-second timer on page reload.
 
 ### Task 7: All Cards — Search, Filter & JSON Import/Export
-- Simultaneous **case-insensitive** English search across question OR answer + review status filter (`All`, `Due`, `Not Due`). Never overwrite the primary cards state with filtered results.
+- Simultaneous **case-insensitive** English search across question OR answer + review status filter (`All`, `Due`, `Not Due`), plus extensible filter dimensions (`deckId`, `box`, `kind`) supported cleanly by the normalized store schema. Never overwrite the primary cards state with filtered results.
 - Export decks and flashcards to a `.json` file; import a `.json` file with full validation so invalid files are rejected without altering existing data.
 
 ### Task 8: Cloze Cards (Fill-in-the-Blank)
@@ -86,7 +86,7 @@ Tasks are built sequentially from simplest to most complex.
 A task is finished **only when all of the following are satisfied**:
 1. All automated tests written for that task pass.
 2. Feature behavior, edge cases, and code quality pass review.
-3. `pnpm typecheck` and `pnpm build` pass with zero errors and zero `any`, `as`, or `@ts-ignore`.
+3. `npm run typecheck` and `npm run build` pass with zero errors and zero `any`, `as`, or `@ts-ignore`.
 
 ---
 
