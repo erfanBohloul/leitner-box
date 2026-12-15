@@ -8,9 +8,12 @@ import {
 } from './storage';
 import {
   answerCurrentCard,
+  buildSessionSummary,
   endStudySessionEarly,
+  formatSessionDuration,
   getCurrentStudyCard,
   getNearestUpcomingReviewAt,
+  getSuccessPercentage,
   startStudySession,
 } from './study';
 import type { LeitnerStore } from './types';
@@ -280,5 +283,70 @@ describe('study session Stage 3: ending normally and early', () => {
     // Another deck can now start its own session
     const nextStart = startStudySession(ended.store, 'deck-2', 7_000, 's2');
     expect(nextStart.ok).toBe(true);
+  });
+});
+
+describe('study session Stage 4: summarizing', () => {
+  it('builds a summary with clamped end time and preserves counts', () => {
+    const summary = buildSessionSummary(
+      {
+        id: 's1',
+        deckId: 'deck-1',
+        cardIds: ['c1', 'c2', 'c3'],
+        currentIndex: 2,
+        isTimed: false,
+        startedAt: 10_000,
+        correctCount: 2,
+        wrongCount: 1,
+        boxChangedCount: 2,
+        timedOutCount: 0,
+      },
+      75_000
+    );
+
+    expect(summary).toEqual({
+      deckId: 'deck-1',
+      isTimed: false,
+      startedAt: 10_000,
+      endedAt: 75_000,
+      correctCount: 2,
+      wrongCount: 1,
+      boxChangedCount: 2,
+      timedOutCount: 0,
+    });
+
+    // Handles clock skew gracefully
+    const clamped = buildSessionSummary(
+      {
+        id: 's2',
+        deckId: 'deck-1',
+        cardIds: ['c1'],
+        currentIndex: 0,
+        isTimed: false,
+        startedAt: 20_000,
+        correctCount: 0,
+        wrongCount: 0,
+        boxChangedCount: 0,
+        timedOutCount: 0,
+      },
+      10_000
+    );
+    expect(clamped.endedAt).toBe(20_000);
+  });
+
+  it('computes rounded success percentages including zero-answer edge case', () => {
+    expect(getSuccessPercentage(0, 0)).toBe(0);
+    expect(getSuccessPercentage(2, 1)).toBe(67);
+    expect(getSuccessPercentage(1, 2)).toBe(33);
+    expect(getSuccessPercentage(4, 0)).toBe(100);
+    expect(getSuccessPercentage(0, 3)).toBe(0);
+  });
+
+  it('formats elapsed duration cleanly across seconds, minutes, and hours', () => {
+    expect(formatSessionDuration(10_000, 10_000)).toBe('0s');
+    expect(formatSessionDuration(10_000, 52_000)).toBe('42s');
+    expect(formatSessionDuration(0, 75_000)).toBe('1m 15s');
+    expect(formatSessionDuration(0, 3_665_000)).toBe('1h 1m 5s');
+    expect(formatSessionDuration(20_000, 10_000)).toBe('0s');
   });
 });

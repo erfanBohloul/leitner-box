@@ -1,5 +1,10 @@
 import { applyReviewOutcome, getDueCardsSorted } from './leitner';
-import type { Flashcard, LeitnerStore, StudySession } from './types';
+import type {
+  Flashcard,
+  LeitnerStore,
+  SessionSummary,
+  StudySession,
+} from './types';
 
 export type StartSessionResult =
   | { ok: true; store: LeitnerStore; session: StudySession }
@@ -210,4 +215,52 @@ export function endStudySessionEarly(store: LeitnerStore): EndSessionResult {
       activeSession: null,
     },
   };
+}
+
+/** Build the final summary snapshot for a completed or early-ended study session. */
+export function buildSessionSummary(
+  session: StudySession,
+  endedAt: number = Date.now()
+): SessionSummary {
+  return {
+    deckId: session.deckId,
+    isTimed: session.isTimed,
+    startedAt: session.startedAt,
+    endedAt: Math.max(session.startedAt, endedAt),
+    correctCount: session.correctCount,
+    wrongCount: session.wrongCount,
+    boxChangedCount: session.boxChangedCount,
+    timedOutCount: session.timedOutCount,
+  };
+}
+
+/** Compute rounded success percentage (0..100), returning 0 when no answers were recorded. */
+export function getSuccessPercentage(
+  correctCount: number,
+  wrongCount: number
+): number {
+  const total = correctCount + wrongCount;
+  if (total <= 0) {
+    return 0;
+  }
+  return Math.round((correctCount / total) * 100);
+}
+
+/** Format elapsed session time in a compact human-readable form. */
+export function formatSessionDuration(
+  startedAt: number,
+  endedAt: number
+): string {
+  const totalSeconds = Math.max(0, Math.round((endedAt - startedAt) / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (hours > 0) {
+    return `${hours}h ${minutes}m ${seconds}s`;
+  }
+  if (minutes > 0) {
+    return `${minutes}m ${seconds}s`;
+  }
+  return `${seconds}s`;
 }
