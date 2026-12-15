@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useStore } from '../state/StoreContext';
 import './Layout.css';
 
@@ -9,7 +9,16 @@ interface LayoutProps {
 
 /** Shared navigation shell and responsive container for all application views. */
 export function Layout({ children }: LayoutProps) {
-  const { warnings, dismissWarnings } = useStore();
+  const { store, warnings, dismissWarnings } = useStore();
+  const location = useLocation();
+  const activeSession = store.activeSession;
+  const activeDeck =
+    activeSession !== null
+      ? store.decks.find((deck) => deck.id === activeSession.deckId)
+      : undefined;
+  const showResumeBanner =
+    activeSession !== null &&
+    location.pathname !== `/study/${activeSession.deckId}`;
 
   return (
     <div className="app-shell">
@@ -59,6 +68,21 @@ export function Layout({ children }: LayoutProps) {
             >
               Dismiss
             </button>
+          </div>
+        )}
+        {showResumeBanner && activeSession !== null && (
+          <div className="resume-banner">
+            <span>
+              Unfinished study session:{' '}
+              <strong>{activeDeck?.name ?? 'Deck'}</strong> (Card{' '}
+              {activeSession.currentIndex + 1} of {activeSession.cardIds.length})
+            </span>
+            <Link
+              to={`/study/${activeSession.deckId}`}
+              className="btn btn-primary btn-sm"
+            >
+              Resume Session
+            </Link>
           </div>
         )}
         {children}
