@@ -1,0 +1,78 @@
+.deck-create-section {
+  margin-bottom: var(--space-5);
+}
+
+.deck-create-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.deck-create-input {
+  flex: 1 1 240px;
+}
+
+.deck-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.deck-item {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  background-color: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.deck-item-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.deck-item-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-lg);
+}
+
+.deck-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.deck-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.deck-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.deck-inline-form .input {
+  flex: 1 1 220px;
+}
+
+.deck-confirm-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-danger-soft);
+  border: 1px solid var(--color-danger);
+  font-size: var(--text-sm);
+}
