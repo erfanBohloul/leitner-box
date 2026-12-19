@@ -194,6 +194,9 @@ export function DeckDetailPage() {
           <Link to={`/study/${deck.id}`} className="btn btn-primary">
             Study Deck
           </Link>
+          <Link to={`/quiz/${deck.id}`} className="btn">
+            Written Quiz
+          </Link>
           <Link to="/" className="btn">
             Back to Decks
           </Link>

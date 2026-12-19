@@ -179,6 +179,12 @@ export function DecksPage() {
                       >
                         Study
                       </Link>
+                      <Link
+                        to={`/quiz/${deck.id}`}
+                        className="btn btn-sm"
+                      >
+                        Written Quiz
+                      </Link>
                       <button
                         type="button"
                         className="btn btn-sm"
