@@ -127,6 +127,8 @@ export function parseClozeText(rawText: string): ParseClozeResult {
         questionParts.push(part.value);
       } else if (part.blankIndex === segment.blankIndex) {
         questionParts.push('[...]');
+      } else if (part.blankIndex > segment.blankIndex) {
+        questionParts.push('___');
       } else {
         questionParts.push(part.answer);
       }

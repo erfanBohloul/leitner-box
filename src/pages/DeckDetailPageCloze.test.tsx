@@ -56,7 +56,7 @@ describe('DeckDetailPage UI: Cloze cards creation, smart edit, and deletion', ()
 
     fireEvent.click(screen.getByRole('button', { name: 'Add Cloze Cards' }));
 
-    expect(screen.getByText('The capital of [...] is Paris.')).toBeTruthy();
+    expect(screen.getByText('The capital of [...] is ___.')).toBeTruthy();
     expect(screen.getByText('The capital of France is [...].')).toBeTruthy();
     expect(screen.getByText('2 due now')).toBeTruthy();
     expect(screen.getByText('Cloze Notes (1)')).toBeTruthy();
@@ -98,7 +98,7 @@ describe('DeckDetailPage UI: Cloze cards creation, smart edit, and deletion', ()
     fireEvent.click(screen.getByRole('button', { name: 'Save Cloze Changes' }));
 
     // Europe added in Box 1, Paris removed, France keeps Box 4 and future schedule
-    expect(screen.getByText('In [...], the capital of France is Paris.')).toBeTruthy();
+    expect(screen.getByText('In [...], the capital of ___ is Paris.')).toBeTruthy();
     expect(screen.getByText('In Europe, the capital of [...] is Paris.')).toBeTruthy();
     expect(screen.queryByText('The capital of France is [...].')).toBeNull();
     expect(screen.getByText('Box 4')).toBeTruthy();

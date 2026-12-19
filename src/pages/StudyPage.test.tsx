@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Layout } from '../components/Layout';
 import { createEmptyStore, STORAGE_KEY } from '../domain/constants';
+import { createClozeNote } from '../domain/cloze';
 import { createDeck, createStandardCard } from '../domain/decks';
 import type { LeitnerStore } from '../domain/types';
 import { StoreProvider } from '../state/StoreContext';
@@ -229,5 +230,50 @@ describe('StudyPage Task 6: timed mode (15s per card)', () => {
       expect(savedRaw).toContain('"wrongCount":0');
       expect(savedRaw).toContain('"timedOutCount":0');
     }
+  });
+});
+
+describe('StudyPage multi-blank cloze progression', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('hides later blank answers during blank 1, then shows blank 1 answer during blank 2', () => {
+    const now = Date.now() - 10_000;
+    const deckRes = createDeck(createEmptyStore(), 'Geography', now, 'deck-1');
+    if (!deckRes.ok) throw new Error('deck failed');
+    let seq = 0;
+    const clozeRes = createClozeNote(
+      deckRes.store,
+      'deck-1',
+      'The capital of [[France]] is [[Paris]].',
+      now,
+      'note-1',
+      () => `c-${++seq}`
+    );
+    if (!clozeRes.ok) throw new Error('cloze failed');
+    seedStore(clozeRes.store);
+
+    renderStudyRoute('/study/deck-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+
+    // Blank 1: hides both Blank 1 ([...]) and Blank 2 (___), so Paris is never leaked
+    expect(screen.getByText('Card 1 of 2')).toBeTruthy();
+    expect(screen.getByText('The capital of [...] is ___.')).toBeTruthy();
+    expect(screen.queryByText(/Paris/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    expect(screen.getByText('France')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+
+    // Blank 2: reveals Blank 1 (France) and hides Blank 2 ([...])
+    expect(screen.getByText('Card 2 of 2')).toBeTruthy();
+    expect(screen.getByText('The capital of France is [...].')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    expect(screen.getByText('Paris')).toBeTruthy();
   });
 });

@@ -40,7 +40,7 @@ describe('cloze Stage 1: parser', () => {
     expect(multi.blanks[0]).toMatchObject({
       blankKey: 'France#0',
       answer: 'France',
-      questionText: 'The capital of [...] is Paris.',
+      questionText: 'The capital of [...] is ___.',
     });
     expect(multi.blanks[1]).toMatchObject({
       blankKey: 'Paris#0',
@@ -59,8 +59,9 @@ describe('cloze Stage 1: parser', () => {
       'one#1',
       'two#0',
     ]);
-    expect(repeated.blanks[0]?.questionText).toBe('[...] plus one equals two.');
-    expect(repeated.blanks[1]?.questionText).toBe('one plus [...] equals two.');
+    expect(repeated.blanks[0]?.questionText).toBe('[...] plus ___ equals ___.');
+    expect(repeated.blanks[1]?.questionText).toBe('one plus [...] equals ___.');
+    expect(repeated.blanks[2]?.questionText).toBe('one plus one equals [...].');
   });
 
   it('rejects empty input, missing blanks, empty blanks, unclosed [[, stray ]], and nesting', () => {
@@ -122,7 +123,7 @@ describe('cloze Stage 2: create', () => {
         id: 'card-1',
         deckId: 'deck-1',
         kind: 'cloze',
-        question: 'The capital of [...] is Paris.',
+        question: 'The capital of [...] is ___.',
         answer: 'France',
         box: 1,
         nextReviewAt: 5_000,
@@ -230,7 +231,7 @@ describe('cloze Stage 3: smart editing', () => {
       id: 'c-3',
       deckId: 'deck-1',
       kind: 'cloze',
-      question: 'In [...], the main capital of France is Paris.',
+      question: 'In [...], the main capital of ___ is Paris.',
       answer: 'Europe',
       box: 1,
       nextReviewAt: 90_000,
