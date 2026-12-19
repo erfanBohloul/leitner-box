@@ -8,4 +8,5 @@ coverage/
 .env.*.local
 .DS_Store
 report.md
+obsidian-report/
 تمرین دوم.pdf

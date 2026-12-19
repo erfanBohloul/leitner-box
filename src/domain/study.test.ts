@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyStore, MS_PER_DAY } from './constants';
+import { createEmptyStore, MS_PER_DAY, MS_PER_MINUTE } from './constants';
 import { createClozeNote } from './cloze';
 import { createDeck, createStandardCard } from './decks';
 import {
@@ -634,5 +634,137 @@ describe('study session Task 10: undo and redo domain logic', () => {
       ok: false,
       reason: 'timed-session-disabled',
     });
+  });
+
+  it('prevents undo/redo after session finishes or ends early and resets history on a new session', () => {
+    let store = makeStoreWithDeck();
+    const c1 = createStandardCard(store, 'deck-1', 'Q1', 'A1', 1_000, 'c1');
+    if (!c1.ok) throw new Error('card 1 failed');
+    const c2 = createStandardCard(c1.store, 'deck-1', 'Q2', 'A2', 2_000, 'c2');
+    if (!c2.ok) throw new Error('card 2 failed');
+
+    // Finish a 2-card session completely
+    const s1 = startStudySession(c2.store, 'deck-1', 10_000, 's1', false);
+    if (!s1.ok) throw new Error('start s1 failed');
+    let history = createEmptyStudyHistory();
+
+    const step1 = answerCurrentCard(s1.store, true, 11_000);
+    if (!step1.ok) throw new Error('step 1 failed');
+    history = pushStudyHistoryEntry(history, step1.historyEntry, false);
+    expect(canUndoStudy(step1.store, history)).toBe(true);
+
+    // Final card completes the session -> activeSession is now null
+    const step2 = answerCurrentCard(step1.store, true, 12_000);
+    if (!step2.ok) throw new Error('step 2 failed');
+    expect(step2.finishedSession).not.toBeNull();
+    expect(step2.store.activeSession).toBeNull();
+
+    // Even if old history object were inspected, finished session disallows undo/redo
+    expect(canUndoStudy(step2.store, history)).toBe(false);
+    expect(canRedoStudy(step2.store, history)).toBe(false);
+    expect(undoStudyAnswer(step2.store, history)).toEqual({
+      ok: false,
+      reason: 'no-active-session',
+    });
+    expect(redoStudyAnswer(step2.store, history)).toEqual({
+      ok: false,
+      reason: 'no-active-session',
+    });
+
+    // Ending early also prevents undo/redo afterwards
+    const earlyStart = startStudySession(c2.store, 'deck-1', 20_000, 's2', false);
+    if (!earlyStart.ok) throw new Error('start s2 failed');
+    const earlyStep = answerCurrentCard(earlyStart.store, true, 21_000);
+    if (!earlyStep.ok) throw new Error('early step failed');
+    const earlyHistory = pushStudyHistoryEntry(
+      createEmptyStudyHistory(),
+      earlyStep.historyEntry,
+      false
+    );
+    const ended = endStudySessionEarly(earlyStep.store);
+    if (!ended.ok) throw new Error('end failed');
+    expect(undoStudyAnswer(ended.store, earlyHistory)).toEqual({
+      ok: false,
+      reason: 'no-active-session',
+    });
+
+    // Pushing an entry for a new session discards prior session's undo/redo history
+    const s3 = startStudySession(c2.store, 'deck-1', 30_000, 's3', false);
+    if (!s3.ok) throw new Error('start s3 failed');
+    const s3Step1 = answerCurrentCard(s3.store, false, 31_000);
+    if (!s3Step1.ok) throw new Error('s3 step failed');
+    const resetHistory = pushStudyHistoryEntry(
+      history,
+      s3Step1.historyEntry,
+      false
+    );
+    expect(resetHistory.sessionId).toBe('s3');
+    expect(resetHistory.undoStack).toHaveLength(1);
+    expect(resetHistory.redoStack).toHaveLength(0);
+  });
+
+  it('rejects mismatched session history or missing target cards and honors testModeMinutes on undo/redo', () => {
+    let store = makeStoreWithDeck();
+    store = {
+      ...store,
+      settings: { ...store.settings, testModeMinutes: true },
+    };
+    const c1 = createStandardCard(store, 'deck-1', 'Q1', 'A1', 1_000, 'c1');
+    if (!c1.ok) throw new Error('card 1 failed');
+    const c2 = createStandardCard(c1.store, 'deck-1', 'Q2', 'A2', 2_000, 'c2');
+    if (!c2.ok) throw new Error('card 2 failed');
+
+    const started = startStudySession(c2.store, 'deck-1', 10_000, 's1', false);
+    if (!started.ok) throw new Error('start failed');
+    const step1 = answerCurrentCard(started.store, true, 11_000);
+    if (!step1.ok) throw new Error('step 1 failed');
+    const history = pushStudyHistoryEntry(
+      createEmptyStudyHistory(),
+      step1.historyEntry,
+      false
+    );
+
+    // Minute interval applied cleanly -> Box 2 = 2 minutes
+    const afterAnswerC1 = step1.store.cards.find((c) => c.id === 'c1');
+    expect(afterAnswerC1?.box).toBe(2);
+    expect(afterAnswerC1?.nextReviewAt).toBe(11_000 + 2 * MS_PER_MINUTE);
+
+    // Mismatched index fails cleanly
+    const badIndexStore: LeitnerStore = {
+      ...step1.store,
+      activeSession:
+        step1.store.activeSession !== null
+          ? { ...step1.store.activeSession, currentIndex: 0 }
+          : null,
+    };
+    expect(undoStudyAnswer(badIndexStore, history)).toEqual({
+      ok: false,
+      reason: 'history-mismatch',
+    });
+
+    // Deleted target card fails cleanly instead of crashing
+    const deletedCardStore: LeitnerStore = {
+      ...step1.store,
+      cards: step1.store.cards.filter((card) => card.id !== 'c1'),
+    };
+    expect(undoStudyAnswer(deletedCardStore, history)).toEqual({
+      ok: false,
+      reason: 'card-not-found',
+    });
+
+    // Valid undo -> original timestamp restored; valid redo -> exact minute timestamp restored
+    const undone = undoStudyAnswer(step1.store, history);
+    expect(undone.ok).toBe(true);
+    if (!undone.ok) return;
+    expect(undone.store.cards.find((c) => c.id === 'c1')?.nextReviewAt).toBe(
+      1_000
+    );
+
+    const redone = redoStudyAnswer(undone.store, undone.history);
+    expect(redone.ok).toBe(true);
+    if (!redone.ok) return;
+    expect(redone.store.cards.find((c) => c.id === 'c1')?.nextReviewAt).toBe(
+      11_000 + 2 * MS_PER_MINUTE
+    );
   });
 });

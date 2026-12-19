@@ -431,4 +431,156 @@ describe('StudyPage Task 10: Undo / Redo in normal sessions', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Redo' })).toBeNull();
   });
+
+  it('allows re-answering after undo across reveal toggles and completes final summary cleanly', () => {
+    const { store } = createThreeCardHistoryStore();
+    seedStore(store);
+
+    renderStudyRoute('/study/deck-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+
+    // Answer c1 Wrong (Box 2 -> Box 1) -> advance to c2
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: "I didn't know it" }));
+    expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+    expect(screen.getByText('Wrong: 1')).toBeTruthy();
+
+    // Even if user clicked Show Answer on Card 2, Undo reverts Card 1 and hides answers
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    expect(screen.getByText('A2')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByText('Card 1 of 3')).toBeTruthy();
+    expect(screen.getByText('Box 2')).toBeTruthy();
+    expect(screen.queryByText('A1')).toBeNull();
+    expect(screen.queryByText('A2')).toBeNull();
+
+    // Reveal c1, test Redo moves back to Card 2 unrevealed, then Undo again
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    expect(screen.getByText('A1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+    expect(screen.queryByText('A2')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByText('Card 1 of 3')).toBeTruthy();
+
+    // Re-answer c1 as Known (tests double-click lock cleared cleanly after Undo!)
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+    expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+    expect(screen.getByText('Correct: 1')).toBeTruthy();
+    expect(screen.getByText('Wrong: 0')).toBeTruthy();
+
+    // Complete c2 and final card c3 -> session ends cleanly and clears activeSession
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+    expect(screen.getByText('Card 3 of 3')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+
+    expect(screen.getByText(/Session Summary/i)).toBeTruthy();
+    expect(screen.getByText('100%')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Redo' })).toBeNull();
+
+    const finalStore = loadStoreFromStorage(window.localStorage).store;
+    expect(finalStore.activeSession).toBeNull();
+    expect(finalStore.cards.find((c) => c.id === 'c1')?.box).toBe(3);
+    expect(finalStore.cards.find((c) => c.id === 'c2')?.box).toBe(2);
+    expect(finalStore.cards.find((c) => c.id === 'c3')?.box).toBe(2);
+  });
+
+  it('clears both undo and redo on reload after undo, and preserves history on SPA navigation pause/resume', () => {
+    const { store, c2NextReviewAt } = createThreeCardHistoryStore();
+    seedStore(store);
+
+    const view = renderStudyRoute('/study/deck-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+
+    // Answer c1 and c2 -> index 2 (Card 3)
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: "I didn't know it" }));
+
+    // Undo c2 -> now BOTH Undo (c1) and Redo (c2) are enabled
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Redo' }).hasAttribute('disabled')).toBe(false);
+
+    // Navigate away inside SPA via Decks link and resume via Resume Session banner -> history preserved
+    fireEvent.click(screen.getByRole('link', { name: 'Decks' }));
+    expect(screen.getByRole('heading', { name: 'Decks' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Resume Session' }));
+    expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Redo' }).hasAttribute('disabled')).toBe(false);
+
+    // Browser reload mid-session while both stacks were populated -> both clear, reverted c2 stays persisted
+    view.unmount();
+    renderStudyRoute('/study/deck-1');
+    expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Redo' }).hasAttribute('disabled')).toBe(true);
+
+    const reloadedStore = loadStoreFromStorage(window.localStorage).store;
+    const restoredC2 = reloadedStore.cards.find((c) => c.id === 'c2');
+    expect(restoredC2?.box).toBe(1);
+    expect(restoredC2?.nextReviewAt).toBe(c2NextReviewAt);
+  });
+
+  it('clears history cleanly when the active session is ended from another deck or its deck is deleted', () => {
+    seedStore(createTwoCardStore());
+    renderStudyRoute('/study/deck-1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+
+    // Interrupt by visiting Decks -> Study deck-2 (Math) -> End Active Session Early
+    fireEvent.click(screen.getByRole('link', { name: 'Decks' }));
+    const studyLinks = screen.getAllByRole('link', { name: 'Study' });
+    const mathStudyLink = studyLinks[1];
+    expect(mathStudyLink).toBeDefined();
+    if (mathStudyLink !== undefined) {
+      fireEvent.click(mathStudyLink);
+    }
+
+    expect(screen.getByRole('heading', { name: 'Unfinished Session Active' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'End Active Session Early' }));
+    expect(screen.getByText(/Study — Math/i)).toBeTruthy();
+
+    // Navigate back to Decks -> Resume banner is gone and deck-1 starts clean with disabled Undo/Redo
+    fireEvent.click(screen.getByRole('link', { name: 'Decks' }));
+    expect(screen.queryByRole('link', { name: 'Resume Session' })).toBeNull();
+
+    const freshStudyLinks = screen.getAllByRole('link', { name: 'Study' });
+    const historyStudyLink = freshStudyLinks[0];
+    expect(historyStudyLink).toBeDefined();
+    if (historyStudyLink !== undefined) {
+      fireEvent.click(historyStudyLink);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+    expect(screen.getByRole('button', { name: 'Undo' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Redo' }).hasAttribute('disabled')).toBe(true);
+
+    // Interrupt again by deleting the active deck on Decks page
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Decks' }));
+
+    const deleteButtons = screen.getAllByRole('button', { name: 'Delete' });
+    const firstDeleteBtn = deleteButtons[0];
+    expect(firstDeleteBtn).toBeDefined();
+    if (firstDeleteBtn !== undefined) {
+      fireEvent.click(firstDeleteBtn);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }));
+
+    expect(screen.queryByRole('link', { name: 'Resume Session' })).toBeNull();
+    expect(loadStoreFromStorage(window.localStorage).store.activeSession).toBeNull();
+  });
 });

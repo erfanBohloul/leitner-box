@@ -4,8 +4,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Layout } from '../components/Layout';
 import { createEmptyStore, STORAGE_KEY } from '../domain/constants';
+import { createClozeNote } from '../domain/cloze';
 import { createDeck, createStandardCard } from '../domain/decks';
 import { loadStoreFromStorage } from '../domain/storage';
+import { startStudySession } from '../domain/study';
 import type { LeitnerBoxNumber, LeitnerStore } from '../domain/types';
 import { StoreProvider } from '../state/StoreContext';
 import { DeckDetailPage } from './DeckDetailPage';
@@ -172,5 +174,44 @@ describe('QuizPage UI (Task 11: Written Quiz Mode)', () => {
     expect(screen.getByRole('status').textContent).toContain('Incorrect');
     expect(screen.getByText('(blank)')).toBeTruthy();
     expect(screen.getByText('Water')).toBeTruthy();
+  });
+
+  it('quizzes cloze cards cleanly and leaves active Leitner study sessions untouched on early exit', () => {
+    const now = 1_000;
+    const d1 = createDeck(createEmptyStore(), 'Chemistry', now, 'deck-chem');
+    if (!d1.ok) throw new Error('deck setup failed');
+    let seq = 0;
+    const cloze = createClozeNote(
+      d1.store,
+      'deck-chem',
+      'Water boils at [[100]] C.',
+      now,
+      'note-1',
+      () => `cloze-${++seq}`
+    );
+    if (!cloze.ok) throw new Error('cloze setup failed');
+
+    const withSession = startStudySession(
+      cloze.store,
+      'deck-chem',
+      now + 1_000,
+      'active-s1',
+      false
+    );
+    if (!withSession.ok) throw new Error('session setup failed');
+    seedStore(withSession.store);
+    const beforeRaw = window.localStorage.getItem(STORAGE_KEY);
+
+    renderQuizApp('/quiz/deck-chem');
+    expect(screen.getByText('Water boils at [...] C.')).toBeTruthy();
+    expect(screen.queryByText('100')).toBeNull();
+
+    // Exit quiz early without disturbing activeSession or card boxes
+    fireEvent.click(screen.getByRole('link', { name: 'Exit Quiz' }));
+    expect(screen.getByRole('heading', { name: 'Chemistry' })).toBeTruthy();
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(beforeRaw);
+    expect(loadStoreFromStorage(window.localStorage).store.activeSession).toEqual(
+      withSession.session
+    );
   });
 });
