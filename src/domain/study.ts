@@ -2,10 +2,29 @@ import { TIMED_WARNING_THRESHOLD_MS } from './constants';
 import { applyReviewOutcome, getDueCardsSorted } from './leitner';
 import type {
   Flashcard,
+  LeitnerBoxNumber,
   LeitnerStore,
   SessionSummary,
   StudySession,
 } from './types';
+
+export interface StudyHistoryEntry {
+  sessionId: string;
+  cardId: string;
+  previousIndex: number;
+  knewIt: boolean;
+  boxChanged: boolean;
+  beforeBox: LeitnerBoxNumber;
+  beforeNextReviewAt: number;
+  afterBox: LeitnerBoxNumber;
+  afterNextReviewAt: number;
+}
+
+export interface StudyHistoryState {
+  sessionId: string | null;
+  undoStack: StudyHistoryEntry[];
+  redoStack: StudyHistoryEntry[];
+}
 
 export type StartSessionResult =
   | { ok: true; store: LeitnerStore; session: StudySession }
@@ -15,8 +34,25 @@ export type StartSessionResult =
   | { ok: false; reason: 'none-due'; nearestReviewAt: number };
 
 export type AnswerCardResult =
-  | { ok: true; store: LeitnerStore; finishedSession: StudySession | null }
+  | {
+      ok: true;
+      store: LeitnerStore;
+      finishedSession: StudySession | null;
+      historyEntry: StudyHistoryEntry;
+    }
   | { ok: false; reason: 'no-active-session' | 'card-not-found' | 'stale-card' };
+
+export type UndoRedoErrorReason =
+  | 'no-active-session'
+  | 'timed-session-disabled'
+  | 'nothing-to-undo'
+  | 'nothing-to-redo'
+  | 'history-mismatch'
+  | 'card-not-found';
+
+export type UndoRedoResult =
+  | { ok: true; store: LeitnerStore; history: StudyHistoryState }
+  | { ok: false; reason: UndoRedoErrorReason };
 
 export interface AnswerCardOptions {
   expectedCardId?: string;
@@ -188,10 +224,23 @@ export function answerCurrentCard(
   };
 
   const nextIndex = session.currentIndex + 1;
+  const historyEntry: StudyHistoryEntry = {
+    sessionId: session.id,
+    cardId: currentCard.id,
+    previousIndex: session.currentIndex,
+    knewIt: effectiveKnewIt,
+    boxChanged,
+    beforeBox: currentCard.box,
+    beforeNextReviewAt: currentCard.nextReviewAt,
+    afterBox: updatedCard.box,
+    afterNextReviewAt: updatedCard.nextReviewAt,
+  };
+
   if (nextIndex >= session.cardIds.length) {
     return {
       ok: true,
       finishedSession: updatedCountsSession,
+      historyEntry,
       store: {
         ...store,
         cards: nextCards,
@@ -208,6 +257,7 @@ export function answerCurrentCard(
   return {
     ok: true,
     finishedSession: null,
+    historyEntry,
     store: {
       ...store,
       cards: nextCards,
@@ -297,4 +347,169 @@ export function getRemainingSecondsCeil(remainingMs: number): number {
 /** Return true during the final 5-second warning window of timed mode. */
 export function isTimedWarningActive(remainingMs: number): boolean {
   return remainingMs <= TIMED_WARNING_THRESHOLD_MS;
+}
+
+/** Create an empty in-memory Undo/Redo history for study sessions. */
+export function createEmptyStudyHistory(): StudyHistoryState {
+  return {
+    sessionId: null,
+    undoStack: [],
+    redoStack: [],
+  };
+}
+
+/** Record an answered step into history for untimed sessions, clearing any prior Redo branch. */
+export function pushStudyHistoryEntry(
+  history: StudyHistoryState,
+  entry: StudyHistoryEntry,
+  isTimed: boolean
+): StudyHistoryState {
+  if (isTimed) {
+    return createEmptyStudyHistory();
+  }
+  const baseUndo =
+    history.sessionId === entry.sessionId ? history.undoStack : [];
+  return {
+    sessionId: entry.sessionId,
+    undoStack: [...baseUndo, entry],
+    redoStack: [],
+  };
+}
+
+/** Whether Undo is currently available for the active study session. */
+export function canUndoStudy(
+  store: LeitnerStore,
+  history: StudyHistoryState
+): boolean {
+  return (
+    store.activeSession !== null &&
+    !store.activeSession.isTimed &&
+    history.sessionId === store.activeSession.id &&
+    history.undoStack.length > 0
+  );
+}
+
+/** Whether Redo is currently available for the active study session. */
+export function canRedoStudy(
+  store: LeitnerStore,
+  history: StudyHistoryState
+): boolean {
+  return (
+    store.activeSession !== null &&
+    !store.activeSession.isTimed &&
+    history.sessionId === store.activeSession.id &&
+    history.redoStack.length > 0
+  );
+}
+
+function transitionStudyHistory(
+  store: LeitnerStore,
+  history: StudyHistoryState,
+  direction: 'undo' | 'redo'
+): UndoRedoResult {
+  const session = store.activeSession;
+  if (session === null) {
+    return { ok: false, reason: 'no-active-session' };
+  }
+  if (session.isTimed) {
+    return { ok: false, reason: 'timed-session-disabled' };
+  }
+
+  const isUndo = direction === 'undo';
+  const sourceStack = isUndo ? history.undoStack : history.redoStack;
+  if (history.sessionId !== session.id || sourceStack.length === 0) {
+    return {
+      ok: false,
+      reason: isUndo ? 'nothing-to-undo' : 'nothing-to-redo',
+    };
+  }
+
+  const entry = sourceStack[sourceStack.length - 1];
+  if (entry === undefined) {
+    return {
+      ok: false,
+      reason: isUndo ? 'nothing-to-undo' : 'nothing-to-redo',
+    };
+  }
+
+  const expectedCurrentIndex = isUndo
+    ? entry.previousIndex + 1
+    : entry.previousIndex;
+  if (
+    session.currentIndex !== expectedCurrentIndex ||
+    session.cardIds[entry.previousIndex] !== entry.cardId
+  ) {
+    return { ok: false, reason: 'history-mismatch' };
+  }
+
+  const targetCard = store.cards.find((card) => card.id === entry.cardId);
+  if (targetCard === undefined) {
+    return { ok: false, reason: 'card-not-found' };
+  }
+
+  const nextBox = isUndo ? entry.beforeBox : entry.afterBox;
+  const nextReviewAt = isUndo
+    ? entry.beforeNextReviewAt
+    : entry.afterNextReviewAt;
+  const nextCards = store.cards.map((card) =>
+    card.id === entry.cardId
+      ? { ...card, box: nextBox, nextReviewAt }
+      : card
+  );
+
+  const delta = isUndo ? -1 : 1;
+  const nextSession: StudySession = {
+    ...session,
+    currentIndex: isUndo ? entry.previousIndex : entry.previousIndex + 1,
+    correctCount: Math.max(
+      0,
+      session.correctCount + delta * (entry.knewIt ? 1 : 0)
+    ),
+    wrongCount: Math.max(
+      0,
+      session.wrongCount + delta * (entry.knewIt ? 0 : 1)
+    ),
+    boxChangedCount: Math.max(
+      0,
+      session.boxChangedCount + delta * (entry.boxChanged ? 1 : 0)
+    ),
+  };
+
+  const trimmedSource = sourceStack.slice(0, -1);
+  const nextUndoStack = isUndo
+    ? trimmedSource
+    : [...history.undoStack, entry];
+  const nextRedoStack = isUndo
+    ? [...history.redoStack, entry]
+    : trimmedSource;
+
+  return {
+    ok: true,
+    store: {
+      ...store,
+      cards: nextCards,
+      activeSession: nextSession,
+    },
+    history: {
+      sessionId: session.id,
+      undoStack: nextUndoStack,
+      redoStack: nextRedoStack,
+    },
+  };
+}
+
+/** Revert the most recent untimed answer, restoring card scheduling and session stats. */
+export function undoStudyAnswer(
+  store: LeitnerStore,
+  history: StudyHistoryState
+): UndoRedoResult {
+  return transitionStudyHistory(store, history, 'undo');
+}
+
+/** Re-apply the most recently undone untimed answer and advance the session forward. */
+export function redoStudyAnswer(
+  store: LeitnerStore,
+  history: StudyHistoryState
+): UndoRedoResult {
+  return transitionStudyHistory(store, history, 'redo');
 }

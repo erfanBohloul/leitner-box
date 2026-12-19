@@ -148,7 +148,19 @@
 .study-footer {
   margin-top: var(--space-4);
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.study-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.study-end-early-btn {
+  margin-left: auto;
 }
 
 .study-summary-grid {

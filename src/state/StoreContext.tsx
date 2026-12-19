@@ -34,10 +34,19 @@ import {
 import {
   answerCurrentCard as answerCurrentCardAction,
   buildSessionSummary,
+  canRedoStudy,
+  canUndoStudy,
+  createEmptyStudyHistory,
   endStudySessionEarly as endStudySessionEarlyAction,
+  pushStudyHistoryEntry,
+  redoStudyAnswer as redoStudyAnswerAction,
   startStudySession as startStudySessionAction,
+  undoStudyAnswer as undoStudyAnswerAction,
   type AnswerCardOptions,
   type StartSessionResult,
+  type StudyHistoryState,
+  type UndoRedoErrorReason,
+  type UndoRedoResult,
 } from '../domain/study';
 import type { LeitnerStore, SessionSummary, Settings } from '../domain/types';
 
@@ -84,11 +93,44 @@ interface StoreContextValue {
     knewIt: boolean,
     options?: AnswerCardOptions
   ) => AnswerResult;
+  undoStudyAnswer: () => ActionResult;
+  redoStudyAnswer: () => ActionResult;
+  canUndo: boolean;
+  canRedo: boolean;
   endStudySessionEarly: () => EndEarlyResult;
   importFromJson: (rawJson: string) => ImportActionResult;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
+
+function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function formatUndoRedoError(reason: UndoRedoErrorReason): string {
+  switch (reason) {
+    case 'no-active-session':
+      return 'No active study session.';
+    case 'timed-session-disabled':
+      return 'Undo and redo are disabled in timed mode.';
+    case 'nothing-to-undo':
+      return 'Nothing to undo.';
+    case 'nothing-to-redo':
+      return 'Nothing to redo.';
+    case 'history-mismatch':
+      return 'Session history is no longer aligned with the active card.';
+    case 'card-not-found':
+      return 'The card for this history step no longer exists.';
+  }
+}
 
 /** Provide persisted Leitner store state and safe auto-saving to all routes. */
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -96,11 +138,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     loadStoreFromStorage(getBrowserLocalStorage())
   );
   const [store, setStore] = useState<LeitnerStore>(initialLoad.store);
+  const [studyHistory, setStudyHistory] = useState<StudyHistoryState>(() =>
+    createEmptyStudyHistory()
+  );
   const [warnings, setWarnings] = useState<string[]>(initialLoad.warnings);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const storeRef = useRef(store);
   storeRef.current = store;
+  const studyHistoryRef = useRef(studyHistory);
+  studyHistoryRef.current = studyHistory;
   const shouldPersistRef = useRef(false);
 
   const commitStore = useCallback((nextStore: LeitnerStore) => {
@@ -109,16 +156,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setStore(nextStore);
   }, []);
 
+  const commitStudyHistory = useCallback((nextHistory: StudyHistoryState) => {
+    studyHistoryRef.current = nextHistory;
+    setStudyHistory(nextHistory);
+  }, []);
+
   const applyMutation = useCallback(
     (mutate: (current: LeitnerStore) => StoreMutationResult): ActionResult => {
+      const prevSession = storeRef.current.activeSession;
       const outcome = mutate(storeRef.current);
       if (!outcome.ok) {
         return { ok: false, error: outcome.error };
       }
       commitStore(outcome.store);
+      const nextSession = outcome.store.activeSession;
+      if (
+        prevSession !== nextSession &&
+        (nextSession === null ||
+          prevSession === null ||
+          nextSession.id !== prevSession.id ||
+          nextSession.currentIndex !== prevSession.currentIndex ||
+          !arraysEqual(prevSession.cardIds, nextSession.cardIds))
+      ) {
+        commitStudyHistory(createEmptyStudyHistory());
+      }
       return { ok: true };
     },
-    [commitStore]
+    [commitStore, commitStudyHistory]
   );
 
   useEffect(() => {
@@ -229,10 +293,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       );
       if (result.ok) {
         commitStore(result.store);
+        commitStudyHistory(createEmptyStudyHistory());
       }
       return result;
     },
-    [commitStore]
+    [commitStore, commitStudyHistory]
   );
 
   const answerCurrentCard = useCallback(
@@ -254,6 +319,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         };
       }
       commitStore(result.store);
+      if (
+        result.finishedSession !== null ||
+        result.store.activeSession === null ||
+        result.store.activeSession.isTimed
+      ) {
+        commitStudyHistory(createEmptyStudyHistory());
+      } else {
+        commitStudyHistory(
+          pushStudyHistoryEntry(
+            studyHistoryRef.current,
+            result.historyEntry,
+            false
+          )
+        );
+      }
       return {
         ok: true,
         summary:
@@ -262,7 +342,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : null,
       };
     },
-    [commitStore]
+    [commitStore, commitStudyHistory]
+  );
+
+  const runHistoryTransition = useCallback(
+    (
+      action: (
+        currentStore: LeitnerStore,
+        currentHistory: StudyHistoryState
+      ) => UndoRedoResult
+    ): ActionResult => {
+      const result = action(storeRef.current, studyHistoryRef.current);
+      if (!result.ok) {
+        return { ok: false, error: formatUndoRedoError(result.reason) };
+      }
+      commitStore(result.store);
+      commitStudyHistory(result.history);
+      return { ok: true };
+    },
+    [commitStore, commitStudyHistory]
+  );
+
+  const undoStudyAnswer = useCallback(
+    () => runHistoryTransition(undoStudyAnswerAction),
+    [runHistoryTransition]
+  );
+
+  const redoStudyAnswer = useCallback(
+    () => runHistoryTransition(redoStudyAnswerAction),
+    [runHistoryTransition]
   );
 
   const endStudySessionEarly = useCallback((): EndEarlyResult => {
@@ -272,11 +380,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: false, error: 'No active study session to end.' };
     }
     commitStore(result.store);
+    commitStudyHistory(createEmptyStudyHistory());
     return {
       ok: true,
       summary: buildSessionSummary(result.finishedSession, now),
     };
-  }, [commitStore]);
+  }, [commitStore, commitStudyHistory]);
 
   const importFromJson = useCallback(
     (rawJson: string): ImportActionResult => {
@@ -285,13 +394,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return result;
       }
       commitStore(result.store);
+      commitStudyHistory(createEmptyStudyHistory());
       return {
         ok: true,
         importedDecks: result.importedDecks,
         importedCards: result.importedCards,
       };
     },
-    [commitStore]
+    [commitStore, commitStudyHistory]
   );
 
   const dismissWarnings = useCallback(() => {
@@ -320,6 +430,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         deleteClozeNote,
         startStudySession,
         answerCurrentCard,
+        undoStudyAnswer,
+        redoStudyAnswer,
+        canUndo: canUndoStudy(store, studyHistory),
+        canRedo: canRedoStudy(store, studyHistory),
         endStudySessionEarly,
         importFromJson,
       }}

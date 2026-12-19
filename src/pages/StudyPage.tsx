@@ -12,7 +12,7 @@ import {
   isTimedWarningActive,
 } from '../domain/study';
 import type { SessionSummary } from '../domain/types';
-import { useStore } from '../state/StoreContext';
+import { useStore, type ActionResult } from '../state/StoreContext';
 import { useNowOnNextDue } from '../state/useNowOnNextDue';
 import './StudyPage.css';
 
@@ -28,6 +28,10 @@ export function StudyPage() {
     store,
     startStudySession,
     answerCurrentCard,
+    undoStudyAnswer,
+    redoStudyAnswer,
+    canUndo,
+    canRedo,
     endStudySessionEarly,
   } = useStore();
 
@@ -102,6 +106,7 @@ export function StudyPage() {
 
   useEffect(() => {
     setRevealed(false);
+    lockedCardKeyRef.current = null;
   }, [activeIndex, activeSession?.id]);
 
   useEffect(() => {
@@ -220,6 +225,15 @@ export function StudyPage() {
       return;
     }
     setSummary(result.summary);
+  }
+
+  function handleHistoryAction(action: () => ActionResult) {
+    setErrorMessage(null);
+    lockedCardKeyRef.current = null;
+    const result = action();
+    if (!result.ok) {
+      setErrorMessage(result.error);
+    }
   }
 
   // Summary view after completion or early exit
@@ -451,9 +465,29 @@ export function StudyPage() {
         )}
 
         <div className="study-footer">
+          {!activeSession.isTimed && (
+            <div className="study-history-actions">
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!canUndo}
+                onClick={() => handleHistoryAction(undoStudyAnswer)}
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!canRedo}
+                onClick={() => handleHistoryAction(redoStudyAnswer)}
+              >
+                Redo
+              </button>
+            </div>
+          )}
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn btn-sm study-end-early-btn"
             onClick={handleEndEarly}
           >
             End Session Early

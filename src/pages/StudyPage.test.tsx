@@ -6,6 +6,7 @@ import { Layout } from '../components/Layout';
 import { createEmptyStore, STORAGE_KEY } from '../domain/constants';
 import { createClozeNote } from '../domain/cloze';
 import { createDeck, createStandardCard } from '../domain/decks';
+import { loadStoreFromStorage } from '../domain/storage';
 import type { LeitnerStore } from '../domain/types';
 import { StoreProvider } from '../state/StoreContext';
 import { DecksPage } from './DecksPage';
@@ -233,6 +234,33 @@ describe('StudyPage Task 6: timed mode (15s per card)', () => {
   });
 });
 
+function createThreeCardHistoryStore(): {
+  store: LeitnerStore;
+  c1NextReviewAt: number;
+  c2NextReviewAt: number;
+} {
+  const now = Date.now() - 20_000;
+  const d1 = createDeck(createEmptyStore(), 'Biology', now, 'deck-1');
+  if (!d1.ok) throw new Error('deck setup failed');
+  const c1 = createStandardCard(d1.store, 'deck-1', 'Q1', 'A1', now, 'c1');
+  if (!c1.ok) throw new Error('c1 setup failed');
+  const c2 = createStandardCard(c1.store, 'deck-1', 'Q2', 'A2', now + 1_000, 'c2');
+  if (!c2.ok) throw new Error('c2 setup failed');
+  const c3 = createStandardCard(c2.store, 'deck-1', 'Q3', 'A3', now + 2_000, 'c3');
+  if (!c3.ok) throw new Error('c3 setup failed');
+
+  return {
+    store: {
+      ...c3.store,
+      cards: c3.store.cards.map((card) =>
+        card.id === 'c1' ? { ...card, box: 2 } : card
+      ),
+    },
+    c1NextReviewAt: now,
+    c2NextReviewAt: now + 1_000,
+  };
+}
+
 describe('StudyPage multi-blank cloze progression', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -275,5 +303,132 @@ describe('StudyPage multi-blank cloze progression', () => {
     expect(screen.getByText('The capital of France is [...].')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
     expect(screen.getByText('Paris')).toBeTruthy();
+  });
+});
+
+describe('StudyPage Task 10: Undo / Redo in normal sessions', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('supports multiple undo/redo steps, restores box/nextReviewAt/stats, and clears redo on new answer', () => {
+    const { store, c1NextReviewAt } = createThreeCardHistoryStore();
+    seedStore(store);
+
+    renderStudyRoute('/study/deck-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+
+    const undoBtn = screen.getByRole('button', { name: 'Undo' });
+    const redoBtn = screen.getByRole('button', { name: 'Redo' });
+    expect(undoBtn.hasAttribute('disabled')).toBe(true);
+    expect(redoBtn.hasAttribute('disabled')).toBe(true);
+
+    // Answer c1 known (Box 2 -> Box 3)
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+
+    expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+    expect(screen.getByText('Correct: 1')).toBeTruthy();
+    expect(undoBtn.hasAttribute('disabled')).toBe(false);
+    expect(redoBtn.hasAttribute('disabled')).toBe(true);
+
+    // Answer c2 unknown (Wrong: 1)
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: "I didn't know it" }));
+    expect(screen.getByText('Card 3 of 3')).toBeTruthy();
+    expect(screen.getByText('Wrong: 1')).toBeTruthy();
+
+    // Undo c2 -> back to Card 2 (Correct: 1, Wrong: 0)
+    fireEvent.click(undoBtn);
+    expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+    expect(screen.getByText('Correct: 1')).toBeTruthy();
+    expect(screen.getByText('Wrong: 0')).toBeTruthy();
+    expect(redoBtn.hasAttribute('disabled')).toBe(false);
+
+    // Undo c1 -> back to Card 1 (Box 2, Correct: 0, Wrong: 0), persisted to LocalStorage
+    fireEvent.click(undoBtn);
+    expect(screen.getByText('Card 1 of 3')).toBeTruthy();
+    expect(screen.getByText('Box 2')).toBeTruthy();
+    expect(screen.getByText('Correct: 0')).toBeTruthy();
+    expect(undoBtn.hasAttribute('disabled')).toBe(true);
+    expect(redoBtn.hasAttribute('disabled')).toBe(false);
+
+    const persistedAfterUndo = loadStoreFromStorage(window.localStorage).store;
+    const restoredC1 = persistedAfterUndo.cards.find((c) => c.id === 'c1');
+    expect(restoredC1?.box).toBe(2);
+    expect(restoredC1?.nextReviewAt).toBe(c1NextReviewAt);
+
+    // Redo c1 -> back to Card 2 (Correct: 1), c1 back to Box 3, c2 still in Redo stack
+    fireEvent.click(redoBtn);
+    expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+    expect(screen.getByText('Correct: 1')).toBeTruthy();
+    expect(redoBtn.hasAttribute('disabled')).toBe(false);
+
+    const persistedAfterRedo = loadStoreFromStorage(window.localStorage).store;
+    expect(persistedAfterRedo.cards.find((c) => c.id === 'c1')?.box).toBe(3);
+
+    // Record a NEW answer on Card 2 -> clears prior Redo branch
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+
+    expect(screen.getByText('Card 3 of 3')).toBeTruthy();
+    expect(screen.getByText('Correct: 2')).toBeTruthy();
+    expect(screen.getByText('Wrong: 0')).toBeTruthy();
+    expect(redoBtn.hasAttribute('disabled')).toBe(true);
+    expect(undoBtn.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('clears undo/redo history on reload and on ending the session', () => {
+    const { store } = createThreeCardHistoryStore();
+    seedStore(store);
+
+    const view = renderStudyRoute('/study/deck-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+
+    expect(screen.getByRole('button', { name: 'Undo' }).hasAttribute('disabled')).toBe(false);
+
+    // Reload mid-session -> history is discarded
+    view.unmount();
+    renderStudyRoute('/study/deck-1');
+    expect(screen.getByText('Card 2 of 3')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Redo' }).hasAttribute('disabled')).toBe(true);
+
+    // Answer c2 -> Undo becomes available, then End Session Early clears history
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+    expect(screen.getByRole('button', { name: 'Undo' }).hasAttribute('disabled')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'End Session Early' }));
+    expect(screen.getByText(/Session Summary/i)).toBeTruthy();
+
+    // Starting another session for remaining due card c3 has no leftover Undo/Redo
+    fireEvent.click(screen.getByRole('button', { name: /Study Remaining/i }));
+    expect(screen.getByRole('button', { name: 'Undo' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Redo' }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('hides and disables undo/redo controls in timed mode', () => {
+    seedStore(createTwoCardStore());
+    renderStudyRoute('/study/deck-1');
+
+    fireEvent.click(screen.getByLabelText(/Timed Mode/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Study Session' }));
+
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Redo' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I knew it' }));
+
+    expect(screen.getByText('Card 2 of 2')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Redo' })).toBeNull();
   });
 });

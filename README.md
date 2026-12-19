@@ -12,9 +12,9 @@ A 100% client-side 5-box Leitner spaced-repetition flashcard application built w
 - **Cloze Deletion Cards (`[[...]]`):** Generates sequential cloze cards per blank, preserves unchanged card boxes/schedules on edits via blank diffing, removes unwrapped blanks, orders multi-blank cards sequentially, and reveals earlier blanks while masking later blanks (`___`).
 - **Accessibility & Responsive Layout:** Mobile and desktop layouts, skip-to-main-content link, keyboard `ArrowLeft`/`ArrowRight` switching on card creation tabs, and `prefers-reduced-motion` support.
 
-### Bonus Features (Planned in `PRD.md`)
-- **Task 10 — Undo / Redo:** Undo and redo answers in untimed study sessions (history cleared on reload or session end, disabled in Timed Mode).
-- **Task 11 — Written Quiz Mode:** Standalone typed-answer practice per deck (`trim()` comparison, mistake review summary) without modifying Leitner boxes or review timestamps.
+### Bonus Features
+- **Task 10 — Undo / Redo (Implemented):** Undo and redo submitted answers in normal (untimed) study sessions, restoring or re-applying the card's `box`, `nextReviewAt`, and session stats. Recording a new answer after Undo clears Redo; history lives in memory only (clears on reload or session end) and is disabled in Timed Mode.
+- **Task 11 — Written Quiz Mode (Planned in `PRD.md`):** Standalone typed-answer practice per deck (`trim()` comparison, mistake review summary) without modifying Leitner boxes or review timestamps.
 
 ## Tech Stack
 

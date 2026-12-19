@@ -10,6 +10,9 @@ import {
 import {
   answerCurrentCard,
   buildSessionSummary,
+  canRedoStudy,
+  canUndoStudy,
+  createEmptyStudyHistory,
   endStudySessionEarly,
   formatSessionDuration,
   getCurrentStudyCard,
@@ -18,7 +21,10 @@ import {
   getRemainingTimeMs,
   getSuccessPercentage,
   isTimedWarningActive,
+  pushStudyHistoryEntry,
+  redoStudyAnswer,
   startStudySession,
+  undoStudyAnswer,
 } from './study';
 import type { LeitnerStore } from './types';
 
@@ -462,5 +468,171 @@ describe('study session Task 6: timed mode domain logic', () => {
       'card-z-first-blank',
       'card-a-second-blank',
     ]);
+  });
+});
+
+describe('study session Task 10: undo and redo domain logic', () => {
+  it('undoes and redoes answers restoring card box, nextReviewAt, and session stats', () => {
+    let store = makeStoreWithDeck();
+    const c1 = createStandardCard(store, 'deck-1', 'Q1', 'A1', 1_000, 'c1');
+    if (!c1.ok) throw new Error('card 1 failed');
+    const c2 = createStandardCard(c1.store, 'deck-1', 'Q2', 'A2', 2_000, 'c2');
+    if (!c2.ok) throw new Error('card 2 failed');
+    const c3 = createStandardCard(c2.store, 'deck-1', 'Q3', 'A3', 3_000, 'c3');
+    if (!c3.ok) throw new Error('card 3 failed');
+
+    // Start c1 in Box 2 and c2 in Box 3 so box transitions are distinct
+    store = {
+      ...c3.store,
+      cards: c3.store.cards.map((card) => {
+        if (card.id === 'c1') return { ...card, box: 2, nextReviewAt: 1_500 };
+        if (card.id === 'c2') return { ...card, box: 3, nextReviewAt: 2_500 };
+        return card;
+      }),
+    };
+
+    const started = startStudySession(store, 'deck-1', 10_000, 's1', false);
+    if (!started.ok) throw new Error('start failed');
+    let history = createEmptyStudyHistory();
+
+    expect(canUndoStudy(started.store, history)).toBe(false);
+    expect(canRedoStudy(started.store, history)).toBe(false);
+
+    // Answer c1 known: Box 2 -> Box 3
+    const step1 = answerCurrentCard(started.store, true, 11_000);
+    if (!step1.ok) throw new Error('step 1 failed');
+    history = pushStudyHistoryEntry(history, step1.historyEntry, false);
+
+    // Answer c2 unknown: Box 3 -> Box 1
+    const step2 = answerCurrentCard(step1.store, false, 12_000);
+    if (!step2.ok) throw new Error('step 2 failed');
+    history = pushStudyHistoryEntry(history, step2.historyEntry, false);
+
+    expect(step2.store.activeSession?.currentIndex).toBe(2);
+    expect(step2.store.activeSession?.correctCount).toBe(1);
+    expect(step2.store.activeSession?.wrongCount).toBe(1);
+    expect(step2.store.activeSession?.boxChangedCount).toBe(2);
+    expect(canUndoStudy(step2.store, history)).toBe(true);
+    expect(canRedoStudy(step2.store, history)).toBe(false);
+
+    // Undo step 2 (c2 goes back to Box 3 @ 2_500)
+    const afterUndo1 = undoStudyAnswer(step2.store, history);
+    expect(afterUndo1.ok).toBe(true);
+    if (!afterUndo1.ok) return;
+
+    const restoredC2 = afterUndo1.store.cards.find((c) => c.id === 'c2');
+    expect(restoredC2?.box).toBe(3);
+    expect(restoredC2?.nextReviewAt).toBe(2_500);
+    expect(afterUndo1.store.activeSession?.currentIndex).toBe(1);
+    expect(afterUndo1.store.activeSession?.correctCount).toBe(1);
+    expect(afterUndo1.store.activeSession?.wrongCount).toBe(0);
+    expect(afterUndo1.store.activeSession?.boxChangedCount).toBe(1);
+    expect(canUndoStudy(afterUndo1.store, afterUndo1.history)).toBe(true);
+    expect(canRedoStudy(afterUndo1.store, afterUndo1.history)).toBe(true);
+
+    // Undo step 1 (c1 goes back to Box 2 @ 1_500)
+    const afterUndo2 = undoStudyAnswer(afterUndo1.store, afterUndo1.history);
+    expect(afterUndo2.ok).toBe(true);
+    if (!afterUndo2.ok) return;
+
+    const restoredC1 = afterUndo2.store.cards.find((c) => c.id === 'c1');
+    expect(restoredC1?.box).toBe(2);
+    expect(restoredC1?.nextReviewAt).toBe(1_500);
+    expect(afterUndo2.store.activeSession?.currentIndex).toBe(0);
+    expect(afterUndo2.store.activeSession?.correctCount).toBe(0);
+    expect(afterUndo2.store.activeSession?.wrongCount).toBe(0);
+    expect(afterUndo2.store.activeSession?.boxChangedCount).toBe(0);
+    expect(canUndoStudy(afterUndo2.store, afterUndo2.history)).toBe(false);
+    expect(canRedoStudy(afterUndo2.store, afterUndo2.history)).toBe(true);
+
+    // Redo step 1 -> returns to index 1 and exact Box 3 @ 11_000 + 4 days
+    const afterRedo1 = redoStudyAnswer(afterUndo2.store, afterUndo2.history);
+    expect(afterRedo1.ok).toBe(true);
+    if (!afterRedo1.ok) return;
+
+    const redoneC1 = afterRedo1.store.cards.find((c) => c.id === 'c1');
+    expect(redoneC1?.box).toBe(3);
+    expect(redoneC1?.nextReviewAt).toBe(11_000 + 4 * MS_PER_DAY);
+    expect(afterRedo1.store.activeSession?.currentIndex).toBe(1);
+    expect(afterRedo1.store.activeSession?.correctCount).toBe(1);
+    expect(afterRedo1.store.activeSession?.wrongCount).toBe(0);
+    expect(afterRedo1.store.activeSession?.boxChangedCount).toBe(1);
+    expect(canRedoStudy(afterRedo1.store, afterRedo1.history)).toBe(true);
+  });
+
+  it('clears previous redo branch when a new answer is recorded after undo', () => {
+    let store = makeStoreWithDeck();
+    const c1 = createStandardCard(store, 'deck-1', 'Q1', 'A1', 1_000, 'c1');
+    if (!c1.ok) throw new Error('card 1 failed');
+    const c2 = createStandardCard(c1.store, 'deck-1', 'Q2', 'A2', 2_000, 'c2');
+    if (!c2.ok) throw new Error('card 2 failed');
+
+    const started = startStudySession(c2.store, 'deck-1', 10_000, 's1', false);
+    if (!started.ok) throw new Error('start failed');
+    let history = createEmptyStudyHistory();
+
+    // Box 1 unknown -> stays Box 1 (boxChanged = false)
+    const step1 = answerCurrentCard(started.store, false, 11_000);
+    if (!step1.ok) throw new Error('step 1 failed');
+    history = pushStudyHistoryEntry(history, step1.historyEntry, false);
+
+    const undone = undoStudyAnswer(step1.store, history);
+    if (!undone.ok) throw new Error('undo failed');
+    expect(canRedoStudy(undone.store, undone.history)).toBe(true);
+
+    // Record a new answer for c1 (knewIt = true -> Box 2)
+    const replacement = answerCurrentCard(undone.store, true, 12_000);
+    if (!replacement.ok) throw new Error('replacement answer failed');
+    const updatedHistory = pushStudyHistoryEntry(
+      undone.history,
+      replacement.historyEntry,
+      false
+    );
+
+    expect(canRedoStudy(replacement.store, updatedHistory)).toBe(false);
+    expect(redoStudyAnswer(replacement.store, updatedHistory)).toEqual({
+      ok: false,
+      reason: 'nothing-to-redo',
+    });
+    expect(replacement.store.cards.find((c) => c.id === 'c1')?.box).toBe(2);
+    expect(replacement.store.activeSession?.correctCount).toBe(1);
+    expect(replacement.store.activeSession?.wrongCount).toBe(0);
+    expect(replacement.store.activeSession?.boxChangedCount).toBe(1);
+  });
+
+  it('disables history and rejects undo/redo in timed mode or missing session', () => {
+    let store = makeStoreWithDeck();
+    const c1 = createStandardCard(store, 'deck-1', 'Q1', 'A1', 1_000, 'c1');
+    if (!c1.ok) throw new Error('card 1 failed');
+    const c2 = createStandardCard(c1.store, 'deck-1', 'Q2', 'A2', 2_000, 'c2');
+    if (!c2.ok) throw new Error('card 2 failed');
+
+    expect(undoStudyAnswer(c2.store, createEmptyStudyHistory())).toEqual({
+      ok: false,
+      reason: 'no-active-session',
+    });
+
+    const timedStart = startStudySession(c2.store, 'deck-1', 5_000, 's-timed', true);
+    if (!timedStart.ok) throw new Error('start failed');
+
+    const answered = answerCurrentCard(timedStart.store, true, 6_000);
+    if (!answered.ok) throw new Error('answer failed');
+
+    const history = pushStudyHistoryEntry(
+      createEmptyStudyHistory(),
+      answered.historyEntry,
+      true
+    );
+    expect(history.undoStack).toEqual([]);
+    expect(canUndoStudy(answered.store, history)).toBe(false);
+    expect(canRedoStudy(answered.store, history)).toBe(false);
+    expect(undoStudyAnswer(answered.store, history)).toEqual({
+      ok: false,
+      reason: 'timed-session-disabled',
+    });
+    expect(redoStudyAnswer(answered.store, history)).toEqual({
+      ok: false,
+      reason: 'timed-session-disabled',
+    });
   });
 });
