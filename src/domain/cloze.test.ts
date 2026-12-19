@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyStore } from './constants';
 import { createDeck } from './decks';
-import { createClozeNote, parseClozeText, updateClozeNote } from './cloze';
+import {
+  createClozeNote,
+  deleteClozeNote,
+  deleteSingleClozeCard,
+  parseClozeText,
+  updateClozeNote,
+} from './cloze';
 import type { LeitnerStore } from './types';
 
 function makeDeckStore(): LeitnerStore {
@@ -278,5 +284,95 @@ describe('cloze Stage 3: smart editing', () => {
       ok: false,
       error: 'Unclosed "[[" marker in cloze text.',
     });
+  });
+});
+
+describe('cloze Stage 4: deletion and note sync', () => {
+  it('deletes a cloze note, all of its generated cards, and session references', () => {
+    const base = makeDeckStore();
+    let seq = 0;
+    const created = createClozeNote(
+      base,
+      'deck-1',
+      'The capital of [[France]] is [[Paris]].',
+      1_000,
+      'note-1',
+      () => `c-${++seq}`
+    );
+    if (!created.ok) throw new Error('create failed');
+
+    const withSession: LeitnerStore = {
+      ...created.store,
+      activeSession: {
+        id: 's1',
+        deckId: 'deck-1',
+        cardIds: ['c-1', 'c-2'],
+        currentIndex: 0,
+        isTimed: false,
+        startedAt: 2_000,
+        correctCount: 0,
+        wrongCount: 0,
+        boxChangedCount: 0,
+        timedOutCount: 0,
+      },
+    };
+
+    expect(deleteClozeNote(withSession, 'missing')).toEqual({
+      ok: false,
+      error: 'Cloze note not found.',
+    });
+
+    const deleted = deleteClozeNote(withSession, 'note-1');
+    expect(deleted.ok).toBe(true);
+    if (!deleted.ok) return;
+
+    expect(deleted.store.clozeNotes).toEqual([]);
+    expect(deleted.store.cards).toEqual([]);
+    expect(deleted.store.activeSession).toBeNull();
+  });
+
+  it('unwraps a single deleted cloze card from its note and removes the note when last blank is deleted', () => {
+    const base = makeDeckStore();
+    let seq = 0;
+    const created = createClozeNote(
+      base,
+      'deck-1',
+      '[[one]] plus [[one]] equals two.',
+      1_000,
+      'note-1',
+      () => `c-${++seq}`
+    );
+    if (!created.ok) throw new Error('create failed');
+
+    // Promote second blank to Box 3 before deleting the first blank
+    const promoted: LeitnerStore = {
+      ...created.store,
+      cards: created.store.cards.map((card) =>
+        card.id === 'c-2' ? { ...card, box: 3, nextReviewAt: 50_000 } : card
+      ),
+    };
+
+    const afterFirstDelete = deleteSingleClozeCard(promoted, 'c-1');
+    expect(afterFirstDelete.ok).toBe(true);
+    if (!afterFirstDelete.ok) return;
+
+    expect(afterFirstDelete.store.clozeNotes[0]?.rawText).toBe(
+      'one plus [[one]] equals two.'
+    );
+    expect(afterFirstDelete.store.cards).toHaveLength(1);
+    expect(afterFirstDelete.store.cards[0]).toMatchObject({
+      id: 'c-2',
+      box: 3,
+      nextReviewAt: 50_000,
+      clozeBlankKey: 'one#0',
+      question: 'one plus [...] equals two.',
+    });
+
+    // Deleting the remaining card deletes the parent note cleanly
+    const afterLastDelete = deleteSingleClozeCard(afterFirstDelete.store, 'c-2');
+    expect(afterLastDelete.ok).toBe(true);
+    if (!afterLastDelete.ok) return;
+    expect(afterLastDelete.store.cards).toEqual([]);
+    expect(afterLastDelete.store.clozeNotes).toEqual([]);
   });
 });

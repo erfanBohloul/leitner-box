@@ -288,3 +288,135 @@ export function updateClozeNote(
     },
   };
 }
+
+/**
+ * Delete an entire cloze note, all of its generated flashcards,
+ * and remove any references from an active study session.
+ */
+export function deleteClozeNote(
+  store: LeitnerStore,
+  clozeNoteId: string
+): StoreMutationResult {
+  const exists = store.clozeNotes.some((note) => note.id === clozeNoteId);
+  if (!exists) {
+    return { ok: false, error: 'Cloze note not found.' };
+  }
+
+  const removedIds = new Set<string>();
+  for (const card of store.cards) {
+    if (card.kind === 'cloze' && card.clozeNoteId === clozeNoteId) {
+      removedIds.add(card.id);
+    }
+  }
+
+  return {
+    ok: true,
+    store: {
+      ...store,
+      clozeNotes: store.clozeNotes.filter((note) => note.id !== clozeNoteId),
+      cards: store.cards.filter(
+        (card) => !(card.kind === 'cloze' && card.clozeNoteId === clozeNoteId)
+      ),
+      activeSession: removeCardsFromSession(store.activeSession, removedIds),
+    },
+  };
+}
+
+/**
+ * Delete a single generated cloze card while keeping its parent ClozeNote synced:
+ * unwraps that blank's `[[...]]` markers (or deletes the note if no blanks remain).
+ */
+export function deleteSingleClozeCard(
+  store: LeitnerStore,
+  cardId: string
+): StoreMutationResult {
+  const target = store.cards.find((card) => card.id === cardId);
+  if (target === undefined) {
+    return { ok: false, error: 'Flashcard not found.' };
+  }
+  if (target.kind !== 'cloze') {
+    return { ok: false, error: 'Flashcard is not a cloze card.' };
+  }
+
+  const note = store.clozeNotes.find((item) => item.id === target.clozeNoteId);
+  if (note === undefined) {
+    return {
+      ok: true,
+      store: {
+        ...store,
+        cards: store.cards.filter((card) => card.id !== cardId),
+        activeSession: removeCardsFromSession(
+          store.activeSession,
+          new Set([cardId])
+        ),
+      },
+    };
+  }
+
+  const parsed = parseClozeText(note.rawText);
+  if (!parsed.ok) {
+    return deleteClozeNote(store, note.id);
+  }
+
+  const blankToRemove = parsed.blanks.find(
+    (blank) => blank.blankKey === target.clozeBlankKey
+  );
+  if (blankToRemove === undefined) {
+    return deleteClozeNote(store, note.id);
+  }
+
+  const nextRawText =
+    note.rawText.slice(0, blankToRemove.startIndex) +
+    blankToRemove.answer +
+    note.rawText.slice(blankToRemove.endIndex);
+
+  const reparsed = parseClozeText(nextRawText);
+  if (!reparsed.ok) {
+    return deleteClozeNote(store, note.id);
+  }
+
+  const remainingCards = store.cards.filter(
+    (card): card is ClozeFlashcard =>
+      card.kind === 'cloze' &&
+      card.clozeNoteId === note.id &&
+      card.id !== cardId
+  );
+
+  const updatedSiblingsById = new Map<string, ClozeFlashcard>();
+  for (let i = 0; i < reparsed.blanks.length; i += 1) {
+    const blank = reparsed.blanks[i];
+    const sibling = remainingCards[i];
+    if (blank !== undefined && sibling !== undefined) {
+      updatedSiblingsById.set(sibling.id, {
+        ...sibling,
+        clozeBlankKey: blank.blankKey,
+        question: blank.questionText,
+        answer: blank.answer,
+      });
+    }
+  }
+
+  const nextCards: Flashcard[] = [];
+  for (const card of store.cards) {
+    if (card.id === cardId) {
+      continue;
+    }
+    const updatedSibling = updatedSiblingsById.get(card.id);
+    nextCards.push(updatedSibling !== undefined ? updatedSibling : card);
+  }
+
+  return {
+    ok: true,
+    store: {
+      ...store,
+      clozeNotes: store.clozeNotes.map((item) =>
+        item.id === note.id ? { ...item, rawText: nextRawText.trim() } : item
+      ),
+      cards: nextCards,
+      activeSession: removeCardsFromSession(
+        store.activeSession,
+        new Set([cardId])
+      ),
+    },
+  };
+}
