@@ -17,11 +17,12 @@ A 100% client-side **Leitner Box** flashcard web application built with React an
 - **Settings:** Test mode flag (use minutes instead of days for intervals), timed mode preference.
 
 ### Pages
-1. **Decks (`/`)** — list, create, rename, delete decks; see total & due card counts; launch study.
+1. **Decks (`/`)** — list, create, rename, delete decks; see total & due card counts; launch study or written quiz.
 2. **Deck Flashcards (`/decks/:deckId`)** — list, create, edit, delete standard and cloze cards for one deck.
-3. **Study Session (`/study/:deckId`)** — active study view and end-of-session summary.
+3. **Study Session (`/study/:deckId`)** — active study view (normal + 15s timed mode + untimed undo/redo) and end-of-session summary.
 4. **All Cards (`/cards`)** — search/filter across all decks and JSON import/export.
 5. **Settings (`/settings`)** — configure test mode (minutes vs. days) and study preferences.
+6. **Written Quiz (`/quiz/:deckId`)** — independent typed-answer practice and mistake summary without altering card scheduling.
 
 ---
 
@@ -89,7 +90,7 @@ Tasks are built sequentially from simplest to most complex.
 ### Task 11: Written Quiz Mode (Bonus)
 - Start an independent written-answer quiz for a chosen deck.
 - Initially show only the card's question with a text input for the user to type their answer; reveal the result (correct/wrong) and expected answer upon submission.
-- Compare the user's typed answer against the card's expected answer ignoring leading and trailing whitespace (`trim()`).
+- Compare the user's typed answer against the card's expected answer case-insensitively while ignoring leading and trailing whitespace (`trim().toLowerCase()`).
 - Show an end-of-quiz summary with total correct/wrong counts and, for every mistake, the question, the user's typed answer, and the correct answer.
 - Standalone practice mode: completing or exiting a Written Quiz must never modify any card's Leitner `box` or `nextReviewAt`.
 

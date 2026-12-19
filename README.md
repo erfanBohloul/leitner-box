@@ -14,7 +14,7 @@ A 100% client-side 5-box Leitner spaced-repetition flashcard application built w
 
 ### Bonus Features
 - **Task 10 — Undo / Redo (Implemented):** Undo and redo submitted answers in normal (untimed) study sessions, restoring or re-applying the card's `box`, `nextReviewAt`, and session stats. Recording a new answer after Undo clears Redo; history lives in memory only (clears on reload or session end) and is disabled in Timed Mode.
-- **Task 11 — Written Quiz Mode (Planned in `PRD.md`):** Standalone typed-answer practice per deck (`trim()` comparison, mistake review summary) without modifying Leitner boxes or review timestamps.
+- **Task 11 — Written Quiz Mode (Implemented):** Standalone typed-answer practice per deck (case-insensitive `trim()` comparison, mistake review summary) without modifying Leitner boxes or review timestamps.
 
 ## Tech Stack
 
@@ -49,11 +49,12 @@ src/
 │   ├── constants.ts
 │   ├── decks.ts
 │   ├── leitner.ts
+│   ├── quiz.ts
 │   ├── storage.ts
 │   ├── study.ts
 │   ├── types.ts
 │   └── validators.ts
-├── pages/        # Route views & UI tests (DecksPage, DeckDetailPage, StudyPage, AllCardsPage, SettingsPage)
+├── pages/        # Route views & UI tests (DecksPage, DeckDetailPage, StudyPage, QuizPage, AllCardsPage, SettingsPage)
 ├── state/        # React context store & automatic due timer hook (StoreContext.tsx, useNowOnNextDue.ts)
 ├── styles/       # CSS custom property tokens & shared base/card styles
 └── test/         # Vitest DOM environment setup (setupDom.ts)
