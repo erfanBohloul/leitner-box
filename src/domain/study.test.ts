@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyStore, MS_PER_DAY } from './constants';
+import { createClozeNote } from './cloze';
 import { createDeck, createStandardCard } from './decks';
 import {
   loadStoreFromStorage,
@@ -437,5 +438,29 @@ describe('study session Task 6: timed mode domain logic', () => {
     expect(isTimedWarningActive(5_000)).toBe(true);
     expect(isTimedWarningActive(1_000)).toBe(true);
     expect(isTimedWarningActive(0)).toBe(true);
+  });
+
+  it('orders multi-blank cloze cards from first blank to second blank even when second ID sorts earlier alphabetically', () => {
+    const base = makeStoreWithDeck();
+    const ids = ['card-z-first-blank', 'card-a-second-blank'];
+    let idx = 0;
+    const created = createClozeNote(
+      base,
+      'deck-1',
+      'The capital of [[France]] is [[Paris]].',
+      1_000,
+      'note-1',
+      () => ids[idx++] ?? 'fallback'
+    );
+    if (!created.ok) throw new Error('cloze creation failed');
+
+    const started = startStudySession(created.store, 'deck-1', 2_000, 's1');
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+
+    expect(started.session.cardIds).toEqual([
+      'card-z-first-blank',
+      'card-a-second-blank',
+    ]);
   });
 });
