@@ -80,6 +80,19 @@ Tasks are built sequentially from simplest to most complex.
 - Clear empty, error, and loading states.
 - Focused study view around the active card, simple CSS transitions (e.g., card reveal) that never delay interaction, and `prefers-reduced-motion` support.
 
+### Task 10: Undo / Redo in Normal Study Sessions (Bonus)
+- Available in normal (untimed) study sessions only; completely disabled in 15-second Timed Mode.
+- **Undo:** Reverts the most recent answer in the active session, restoring the card's previous `box` and `nextReviewAt` as well as session progress and correct/wrong statistics.
+- **Redo:** Re-applies the undone answer, advancing the session and card state forward again.
+- **History Rules:** Recording a new answer after one or more Undo actions clears the Redo stack. Undo/Redo history is held in memory only for the active session and clears on page reload or when the session ends.
+
+### Task 11: Written Quiz Mode (Bonus)
+- Start an independent written-answer quiz for a chosen deck.
+- Initially show only the card's question with a text input for the user to type their answer; reveal the result (correct/wrong) and expected answer upon submission.
+- Compare the user's typed answer against the card's expected answer ignoring leading and trailing whitespace (`trim()`).
+- Show an end-of-quiz summary with total correct/wrong counts and, for every mistake, the question, the user's typed answer, and the correct answer.
+- Standalone practice mode: completing or exiting a Written Quiz must never modify any card's Leitner `box` or `nextReviewAt`.
+
 ---
 
 ## 4. Definition of Done (DoD)
@@ -94,6 +107,3 @@ A task is finished **only when all of the following are satisfied**:
 - Backend server, REST/GraphQL API, user accounts, or multi-device sync.
 - Rich media flashcards (images, audio, markdown tables).
 - Heavy animation/UI component libraries.
-- **Optional Bonus Features (deferred until mandatory scope is done):**
-  - Undo / Redo in normal (untimed) study sessions.
-  - Written Quiz (typed-answer practice mode).
