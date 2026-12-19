@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyStore } from './constants';
 import { createDeck } from './decks';
+import { parseStoredData } from './storage';
 import {
   createClozeNote,
   deleteClozeNote,
@@ -375,5 +376,85 @@ describe('cloze Stage 4: deletion and note sync', () => {
     if (!afterLastDelete.ok) return;
     expect(afterLastDelete.store.cards).toEqual([]);
     expect(afterLastDelete.store.clozeNotes).toEqual([]);
+  });
+});
+
+describe('cloze edge cases: 1-letter blanks and 3+ blanks', () => {
+  it('supports 1-letter blanks (including adjacent blanks) across creation, edit, and storage validation', () => {
+    const base = makeDeckStore();
+    let seq = 0;
+    const created = createClozeNote(
+      base,
+      'deck-1',
+      '[[a]][[b]] and [[c]]',
+      1_000,
+      'note-1',
+      () => `c-${++seq}`
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    expect(created.cards.map((c) => [c.question, c.answer])).toEqual([
+      ['[...]___ and ___', 'a'],
+      ['a[...] and ___', 'b'],
+      ['ab and [...]', 'c'],
+    ]);
+
+    const reparsed = parseStoredData(JSON.stringify(created.store));
+    expect(reparsed.status).toBe('ok');
+    expect(reparsed.store.cards).toHaveLength(3);
+  });
+
+  it('masks later blanks and preserves boxes cleanly when 4+ blanks exist in one note', () => {
+    const base = makeDeckStore();
+    let seq = 0;
+    const nextId = () => `c-${++seq}`;
+
+    const created = createClozeNote(
+      base,
+      'deck-1',
+      'In [[1991]], [[Guido]] created [[Python]] in [[Netherlands]].',
+      1_000,
+      'note-1',
+      nextId
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    expect(created.cards.map((c) => c.question)).toEqual([
+      'In [...], ___ created ___ in ___.',
+      'In 1991, [...] created ___ in ___.',
+      'In 1991, Guido created [...] in ___.',
+      'In 1991, Guido created Python in [...].',
+    ]);
+
+    // Promote Blank 1 (1991) and Blank 4 (Netherlands), then remove Blank 2 (Guido) and add Blank 5
+    const studied: LeitnerStore = {
+      ...created.store,
+      cards: created.store.cards.map((c) =>
+        c.answer === '1991'
+          ? { ...c, box: 3, nextReviewAt: 30_000 }
+          : c.answer === 'Netherlands'
+            ? { ...c, box: 5, nextReviewAt: 90_000 }
+            : c
+      ),
+    };
+
+    const edited = updateClozeNote(
+      studied,
+      'note-1',
+      'In [[1991]], Guido created [[Python]] in [[Netherlands]] for [[clarity]].',
+      2_000,
+      nextId
+    );
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) return;
+
+    expect(edited.store.cards.map((c) => [c.answer, c.box, c.question])).toEqual([
+      ['1991', 3, 'In [...], Guido created ___ in ___ for ___.'],
+      ['Python', 1, 'In 1991, Guido created [...] in ___ for ___.'],
+      ['Netherlands', 5, 'In 1991, Guido created Python in [...] for ___.'],
+      ['clarity', 1, 'In 1991, Guido created Python in Netherlands for [...].'],
+    ]);
   });
 });
