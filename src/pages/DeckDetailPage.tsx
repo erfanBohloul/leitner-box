@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { parseClozeText } from '../domain/cloze';
 import { getDeckStats } from '../domain/decks';
 import { isCardDue } from '../domain/leitner';
 import { useStore } from '../state/StoreContext';
 import './DeckDetailPage.css';
 
-/** Manage standard flashcards inside a single deck. */
+type AddCardMode = 'standard' | 'cloze';
+
+/** Manage standard and cloze flashcards inside a single deck. */
 export function DeckDetailPage() {
   const { deckId } = useParams();
   const {
@@ -13,16 +16,29 @@ export function DeckDetailPage() {
     createStandardCard,
     updateStandardCard,
     deleteCard,
+    createClozeNote,
+    updateClozeNote,
+    deleteClozeNote,
   } = useStore();
 
+  const [addMode, setAddMode] = useState<AddCardMode>('standard');
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');
+  const [clozeText, setClozeText] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
 
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editQuestion, setEditQuestion] = useState('');
   const [editAnswer, setEditAnswer] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
+
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editNoteText, setEditNoteText] = useState('');
+  const [editNoteError, setEditNoteError] = useState<string | null>(null);
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(
+    null
+  );
+  const [deleteNoteError, setDeleteNoteError] = useState<string | null>(null);
 
   const [confirmDeleteCardId, setConfirmDeleteCardId] = useState<string | null>(
     null
@@ -49,9 +65,16 @@ export function DeckDetailPage() {
 
   const now = Date.now();
   const deckCards = store.cards.filter((card) => card.deckId === deck.id);
+  const deckClozeNotes = store.clozeNotes.filter(
+    (note) => note.deckId === deck.id
+  );
   const stats = getDeckStats(store.cards, deck.id, now);
+  const clozePreview =
+    addMode === 'cloze' && clozeText.trim().length > 0
+      ? parseClozeText(clozeText)
+      : null;
 
-  function handleCreateCard(event: FormEvent<HTMLFormElement>) {
+  function handleCreateStandard(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (deck === undefined) return;
 
@@ -65,9 +88,28 @@ export function DeckDetailPage() {
     setCreateError(null);
   }
 
-  function startEdit(cardId: string, currentQ: string, currentA: string) {
+  function handleCreateCloze(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (deck === undefined) return;
+
+    const result = createClozeNote(deck.id, clozeText);
+    if (!result.ok) {
+      setCreateError(result.error);
+      return;
+    }
+    setClozeText('');
+    setCreateError(null);
+  }
+
+  function startEditStandard(
+    cardId: string,
+    currentQ: string,
+    currentA: string
+  ) {
     setConfirmDeleteCardId(null);
     setDeleteError(null);
+    setEditingNoteId(null);
+    setEditNoteError(null);
     setEditingCardId(cardId);
     setEditQuestion(currentQ);
     setEditAnswer(currentA);
@@ -85,6 +127,41 @@ export function DeckDetailPage() {
     setEditQuestion('');
     setEditAnswer('');
     setEditError(null);
+  }
+
+  function startEditClozeNote(noteId: string, rawText: string) {
+    setEditingCardId(null);
+    setEditError(null);
+    setConfirmDeleteNoteId(null);
+    setDeleteNoteError(null);
+    setEditingNoteId(noteId);
+    setEditNoteText(rawText);
+    setEditNoteError(null);
+  }
+
+  function handleEditClozeSubmit(
+    event: FormEvent<HTMLFormElement>,
+    noteId: string
+  ) {
+    event.preventDefault();
+    const result = updateClozeNote(noteId, editNoteText);
+    if (!result.ok) {
+      setEditNoteError(result.error);
+      return;
+    }
+    setEditingNoteId(null);
+    setEditNoteText('');
+    setEditNoteError(null);
+  }
+
+  function handleConfirmDeleteNote(noteId: string) {
+    const result = deleteClozeNote(noteId);
+    if (!result.ok) {
+      setDeleteNoteError(result.error);
+      return;
+    }
+    setConfirmDeleteNoteId(null);
+    setDeleteNoteError(null);
   }
 
   function handleConfirmDelete(cardId: string) {
@@ -120,48 +197,257 @@ export function DeckDetailPage() {
         </span>
       </div>
 
-      <form className="card-form" onSubmit={handleCreateCard} noValidate>
-        <h2 className="card-form-title">Add Flashcard</h2>
-        <label className="field">
-          <span className="field-label">Question</span>
-          <textarea
-            className="textarea"
-            placeholder="Enter the question or prompt..."
-            value={question}
-            onChange={(event) => {
-              setQuestion(event.target.value);
-              if (createError !== null) {
-                setCreateError(null);
+      <div className="card-form">
+        <div className="flashcard-meta">
+          <h2 className="card-form-title">Add Flashcard</h2>
+          <div className="card-mode-tabs" role="tablist" aria-label="Card creation mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={addMode === 'standard'}
+              className={
+                addMode === 'standard' ? 'btn btn-sm mode-tab-active' : 'btn btn-sm'
               }
-            }}
-          />
-        </label>
-        <label className="field">
-          <span className="field-label">Answer</span>
-          <textarea
-            className="textarea"
-            placeholder="Enter the answer..."
-            value={answer}
-            onChange={(event) => {
-              setAnswer(event.target.value);
-              if (createError !== null) {
+              onClick={() => {
+                setAddMode('standard');
                 setCreateError(null);
+              }}
+            >
+              Standard Card
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={addMode === 'cloze'}
+              className={
+                addMode === 'cloze' ? 'btn btn-sm mode-tab-active' : 'btn btn-sm'
               }
-            }}
-          />
-        </label>
-        {createError !== null && (
-          <p className="form-error" role="alert">
-            {createError}
-          </p>
-        )}
-        <div className="card-form-actions">
-          <button type="submit" className="btn btn-primary">
-            Add Flashcard
-          </button>
+              onClick={() => {
+                setAddMode('cloze');
+                setCreateError(null);
+              }}
+            >
+              Cloze Card
+            </button>
+          </div>
         </div>
-      </form>
 
+        {addMode === 'standard' ? (
+          <form className="card-edit-form" onSubmit={handleCreateStandard} noValidate>
+            <label className="field">
+              <span className="field-label">Question</span>
+              <textarea
+                className="textarea"
+                placeholder="Enter the question or prompt..."
+                value={question}
+                onChange={(event) => {
+                  setQuestion(event.target.value);
+                  if (createError !== null) {
+                    setCreateError(null);
+                  }
+                }}
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Answer</span>
+              <textarea
+                className="textarea"
+                placeholder="Enter the answer..."
+                value={answer}
+                onChange={(event) => {
+                  setAnswer(event.target.value);
+                  if (createError !== null) {
+                    setCreateError(null);
+                  }
+                }}
+              />
+            </label>
+            {createError !== null && (
+              <p className="form-error" role="alert">
+                {createError}
+              </p>
+            )}
+            <div className="card-form-actions">
+              <button type="submit" className="btn btn-primary">
+                Add Flashcard
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form className="card-edit-form" onSubmit={handleCreateCloze} noValidate>
+            <label className="field">
+              <span className="field-label">Cloze Text</span>
+              <textarea
+                className="textarea"
+                placeholder="Example: The capital of [[France]] is [[Paris]]."
+                value={clozeText}
+                onChange={(event) => {
+                  setClozeText(event.target.value);
+                  if (createError !== null) {
+                    setCreateError(null);
+                  }
+                }}
+              />
+            </label>
+            <p className="muted-text" style={{ margin: 0 }}>
+              Wrap each hidden answer in <code>[[...]]</code>. Each blank creates
+              its own Box 1 card.
+            </p>
+            {clozePreview !== null && clozePreview.ok && (
+              <div className="cloze-preview">
+                <strong>
+                  Will generate {clozePreview.blanks.length}{' '}
+                  {clozePreview.blanks.length === 1 ? 'card' : 'cards'}:
+                </strong>
+                <div className="cloze-preview-blanks">
+                  {clozePreview.blanks.map((blank) => (
+                    <span key={blank.blankKey} className="badge badge-due">
+                      {blank.answer}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {createError !== null && (
+              <p className="form-error" role="alert">
+                {createError}
+              </p>
+            )}
+            <div className="card-form-actions">
+              <button type="submit" className="btn btn-primary">
+                Add Cloze Cards
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {deckClozeNotes.length > 0 && (
+        <section className="cloze-notes-section">
+          <h2 className="section-heading">Cloze Notes ({deckClozeNotes.length})</h2>
+          <div className="cloze-notes-list">
+            {deckClozeNotes.map((note) => {
+              const linkedCount = deckCards.filter(
+                (card) => card.kind === 'cloze' && card.clozeNoteId === note.id
+              ).length;
+              const isEditingThisNote = editingNoteId === note.id;
+              const isConfirmingNoteDelete = confirmDeleteNoteId === note.id;
+
+              return (
+                <article key={note.id} className="cloze-note-item">
+                  <div className="flashcard-meta">
+                    <span className="badge">
+                      {linkedCount} {linkedCount === 1 ? 'blank card' : 'blank cards'}
+                    </span>
+                    {!isEditingThisNote && (
+                      <div className="card-form-actions">
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => startEditClozeNote(note.id, note.rawText)}
+                        >
+                          Edit Cloze Note
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => {
+                            setEditingNoteId(null);
+                            setEditNoteError(null);
+                            setConfirmDeleteNoteId(note.id);
+                            setDeleteNoteError(null);
+                          }}
+                        >
+                          Delete Cloze Note
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {isEditingThisNote ? (
+                    <form
+                      className="card-edit-form"
+                      onSubmit={(event) => handleEditClozeSubmit(event, note.id)}
+                      noValidate
+                    >
+                      <label className="field">
+                        <span className="field-label">Edit Cloze Text</span>
+                        <textarea
+                          className="textarea"
+                          value={editNoteText}
+                          onChange={(event) => {
+                            setEditNoteText(event.target.value);
+                            if (editNoteError !== null) {
+                              setEditNoteError(null);
+                            }
+                          }}
+                        />
+                      </label>
+                      <p className="muted-text" style={{ margin: 0 }}>
+                        Unchanged blanks keep their Box and next review schedule.
+                      </p>
+                      {editNoteError !== null && (
+                        <p className="form-error" role="alert">
+                          {editNoteError}
+                        </p>
+                      )}
+                      <div className="card-form-actions">
+                        <button type="submit" className="btn btn-primary btn-sm">
+                          Save Cloze Changes
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setEditingNoteId(null);
+                            setEditNoteError(null);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <p className="cloze-note-raw">{note.rawText}</p>
+                  )}
+
+                  {isConfirmingNoteDelete && (
+                    <div className="card-confirm-box" role="alert">
+                      <span>
+                        Delete this cloze note and all {linkedCount} generated card(s)?
+                      </span>
+                      <div className="card-form-actions">
+                        <button
+                          type="button"
+                          className="btn btn-danger-solid btn-sm"
+                          onClick={() => handleConfirmDeleteNote(note.id)}
+                        >
+                          Confirm Delete Note
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setConfirmDeleteNoteId(null);
+                            setDeleteNoteError(null);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      {deleteNoteError !== null && (
+                        <p className="form-error">{deleteNoteError}</p>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <h2 className="section-heading">Flashcards ({deckCards.length})</h2>
       {deckCards.length === 0 ? (
         <div className="empty-state">
           <p>No flashcards in this deck yet. Add one using the form above.</p>
@@ -172,6 +458,10 @@ export function DeckDetailPage() {
             const due = isCardDue(card, now);
             const isEditing = editingCardId === card.id;
             const isConfirmingDelete = confirmDeleteCardId === card.id;
+            const parentNote =
+              card.kind === 'cloze'
+                ? deckClozeNotes.find((note) => note.id === card.clozeNoteId)
+                : undefined;
 
             return (
               <article key={card.id} className="flashcard-item">
@@ -187,16 +477,28 @@ export function DeckDetailPage() {
                   </div>
                   {!isEditing && (
                     <div className="card-form-actions">
-                      {card.kind === 'standard' && (
+                      {card.kind === 'standard' ? (
                         <button
                           type="button"
                           className="btn btn-sm"
                           onClick={() =>
-                            startEdit(card.id, card.question, card.answer)
+                            startEditStandard(card.id, card.question, card.answer)
                           }
                         >
                           Edit
                         </button>
+                      ) : (
+                        parentNote !== undefined && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() =>
+                              startEditClozeNote(parentNote.id, parentNote.rawText)
+                            }
+                          >
+                            Edit Cloze
+                          </button>
+                        )
                       )}
                       <button
                         type="button"
