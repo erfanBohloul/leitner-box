@@ -11,6 +11,12 @@ import {
   importStoreFromJson as importStoreFromJsonAction,
 } from '../domain/cardsTransfer';
 import {
+  createClozeNote as createClozeNoteAction,
+  deleteClozeNote as deleteClozeNoteAction,
+  deleteSingleClozeCard as deleteSingleClozeCardAction,
+  updateClozeNote as updateClozeNoteAction,
+} from '../domain/cloze';
+import {
   createDeck as createDeckAction,
   createStandardCard as createStandardCardAction,
   deleteCard as deleteCardAction,
@@ -70,6 +76,9 @@ interface StoreContextValue {
     answer: string
   ) => ActionResult;
   deleteCard: (cardId: string) => ActionResult;
+  createClozeNote: (deckId: string, rawText: string) => ActionResult;
+  updateClozeNote: (clozeNoteId: string, rawText: string) => ActionResult;
+  deleteClozeNote: (clozeNoteId: string) => ActionResult;
   startStudySession: (deckId: string, isTimed?: boolean) => StartSessionResult;
   answerCurrentCard: (
     knewIt: boolean,
@@ -177,7 +186,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const deleteCard = useCallback(
     (cardId: string) =>
-      applyMutation((current) => deleteCardAction(current, cardId)),
+      applyMutation((current) => {
+        const target = current.cards.find((card) => card.id === cardId);
+        if (target?.kind === 'cloze') {
+          return deleteSingleClozeCardAction(current, cardId);
+        }
+        return deleteCardAction(current, cardId);
+      }),
+    [applyMutation]
+  );
+
+  const createClozeNote = useCallback(
+    (deckId: string, rawText: string) =>
+      applyMutation((current) =>
+        createClozeNoteAction(current, deckId, rawText)
+      ),
+    [applyMutation]
+  );
+
+  const updateClozeNote = useCallback(
+    (clozeNoteId: string, rawText: string) =>
+      applyMutation((current) =>
+        updateClozeNoteAction(current, clozeNoteId, rawText)
+      ),
+    [applyMutation]
+  );
+
+  const deleteClozeNote = useCallback(
+    (clozeNoteId: string) =>
+      applyMutation((current) => deleteClozeNoteAction(current, clozeNoteId)),
     [applyMutation]
   );
 
@@ -278,6 +315,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         createStandardCard,
         updateStandardCard,
         deleteCard,
+        createClozeNote,
+        updateClozeNote,
+        deleteClozeNote,
         startStudySession,
         answerCurrentCard,
         endStudySessionEarly,

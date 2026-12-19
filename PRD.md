@@ -71,7 +71,7 @@ Tasks are built sequentially from simplest to most complex.
 
 ### Task 8: Cloze Cards (Fill-in-the-Blank)
 - Support creating cloze text with `[[...]]` markers (e.g., `The capital of [[France]] is [[Paris]].`).
-- Generate one separate flashcard per `[[...]]` blank (that blank hidden in the question, revealed in the answer), each with its own box and `nextReviewAt`.
+- Generate one separate flashcard per `[[...]]` blank in order (current blank hidden as `[...]`, subsequent blanks masked until reached, and revealed in the answer), each with its own box and `nextReviewAt`.
 - **Smart Editing:** Editing cloze text creates cards only for newly added blanks, deletes cards for removed blanks, and preserves the box and `nextReviewAt` of unchanged blanks.
 - Reject invalid input (empty text, text with no `[[...]]` blanks, empty blank `[[]]`, or unclosed `[[`).
 

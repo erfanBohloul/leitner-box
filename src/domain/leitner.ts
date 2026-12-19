@@ -88,6 +88,6 @@ export function getDueCardsSorted(
       if (a.createdAt !== b.createdAt) {
         return a.createdAt - b.createdAt;
       }
-      return a.id.localeCompare(b.id);
+      return 0;
     });
 }

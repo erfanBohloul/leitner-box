@@ -24,7 +24,8 @@ export interface DeckStats {
   dueCards: number;
 }
 
-function generateId(): string {
+/** Generate a unique identifier for client-side entities. */
+export function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
@@ -74,34 +75,53 @@ function validateCardFields(
   };
 }
 
-function removeCardFromSession(
+/** Remove a set of deleted card IDs from an active study session while preserving currentIndex. */
+export function removeCardsFromSession(
   session: StudySession | null,
-  cardId: string
+  removedCardIds: ReadonlySet<string>
 ): StudySession | null {
-  if (session === null) {
-    return null;
-  }
-
-  const removedIndex = session.cardIds.indexOf(cardId);
-  if (removedIndex === -1) {
+  if (session === null || removedCardIds.size === 0) {
     return session;
   }
 
-  const nextCardIds = session.cardIds.filter((id) => id !== cardId);
-  const nextIndex =
-    removedIndex < session.currentIndex
-      ? session.currentIndex - 1
-      : session.currentIndex;
+  let hasRemoved = false;
+  let keptBeforeCurrent = 0;
+  const nextCardIds: string[] = [];
 
-  if (nextCardIds.length === 0 || nextIndex >= nextCardIds.length) {
+  for (let i = 0; i < session.cardIds.length; i += 1) {
+    const id = session.cardIds[i];
+    if (id === undefined) {
+      continue;
+    }
+    if (removedCardIds.has(id)) {
+      hasRemoved = true;
+      continue;
+    }
+    if (i < session.currentIndex) {
+      keptBeforeCurrent += 1;
+    }
+    nextCardIds.push(id);
+  }
+
+  if (!hasRemoved) {
+    return session;
+  }
+  if (nextCardIds.length === 0 || keptBeforeCurrent >= nextCardIds.length) {
     return null;
   }
 
   return {
     ...session,
     cardIds: nextCardIds,
-    currentIndex: nextIndex,
+    currentIndex: keptBeforeCurrent,
   };
+}
+
+function removeCardFromSession(
+  session: StudySession | null,
+  cardId: string
+): StudySession | null {
+  return removeCardsFromSession(session, new Set([cardId]));
 }
 
 /** Create a new deck with a unique, non-empty name. */
