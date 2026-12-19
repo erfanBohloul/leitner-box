@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyStore } from './constants';
 import { createDeck } from './decks';
-import { createClozeNote, parseClozeText } from './cloze';
+import { createClozeNote, parseClozeText, updateClozeNote } from './cloze';
 import type { LeitnerStore } from './types';
 
 function makeDeckStore(): LeitnerStore {
@@ -153,6 +153,128 @@ describe('cloze Stage 2: create', () => {
       error: 'Cloze text must contain at least one [[blank]].',
     });
     expect(createClozeNote(base, 'deck-1', 'Unclosed [[blank', 1_000, 'n1')).toEqual({
+      ok: false,
+      error: 'Unclosed "[[" marker in cloze text.',
+    });
+  });
+});
+
+describe('cloze Stage 3: smart editing', () => {
+  it('preserves box and nextReviewAt for unchanged blanks while adding and removing blanks cleanly', () => {
+    const base = makeDeckStore();
+    let seq = 0;
+    const nextCardId = () => {
+      seq += 1;
+      return `c-${seq}`;
+    };
+
+    const created = createClozeNote(
+      base,
+      'deck-1',
+      'The capital of [[France]] is [[Paris]].',
+      1_000,
+      'note-1',
+      nextCardId
+    );
+    if (!created.ok) throw new Error('create failed');
+
+    // Simulate France promoted to Box 4 (nextReviewAt: 80_000) and active session holding c-2 (Paris)
+    const studiedStore: LeitnerStore = {
+      ...created.store,
+      cards: created.store.cards.map((card) =>
+        card.id === 'c-1'
+          ? { ...card, box: 4, nextReviewAt: 80_000 }
+          : { ...card, box: 2, nextReviewAt: 20_000 }
+      ),
+      activeSession: {
+        id: 's1',
+        deckId: 'deck-1',
+        cardIds: ['c-2', 'c-1'],
+        currentIndex: 1,
+        isTimed: false,
+        startedAt: 5_000,
+        correctCount: 1,
+        wrongCount: 0,
+        boxChangedCount: 1,
+        timedOutCount: 0,
+      },
+    };
+
+    // Edit text: keep [[France]], remove [[Paris]], add [[Europe]], modify surrounding phrasing
+    const updated = updateClozeNote(
+      studiedStore,
+      'note-1',
+      'In [[Europe]], the main capital of [[France]] is Paris.',
+      90_000,
+      nextCardId
+    );
+    expect(updated.ok).toBe(true);
+    if (!updated.ok) return;
+
+    expect(updated.store.clozeNotes[0]?.rawText).toBe(
+      'In [[Europe]], the main capital of [[France]] is Paris.'
+    );
+    expect(updated.store.cards).toHaveLength(2);
+
+    const europeCard = updated.store.cards.find((c) => c.answer === 'Europe');
+    const franceCard = updated.store.cards.find((c) => c.answer === 'France');
+
+    // Newly added blank starts in Box 1, due at 90_000
+    expect(europeCard).toEqual({
+      id: 'c-3',
+      deckId: 'deck-1',
+      kind: 'cloze',
+      question: 'In [...], the main capital of France is Paris.',
+      answer: 'Europe',
+      box: 1,
+      nextReviewAt: 90_000,
+      createdAt: 90_000,
+      clozeNoteId: 'note-1',
+      clozeBlankKey: 'Europe#0',
+    });
+
+    // Unchanged blank keeps exact id, box 4, nextReviewAt 80_000, createdAt 1_000, with updated question text
+    expect(franceCard).toEqual({
+      id: 'c-1',
+      deckId: 'deck-1',
+      kind: 'cloze',
+      question: 'In Europe, the main capital of [...] is Paris.',
+      answer: 'France',
+      box: 4,
+      nextReviewAt: 80_000,
+      createdAt: 1_000,
+      clozeNoteId: 'note-1',
+      clozeBlankKey: 'France#0',
+    });
+
+    // Removed card c-2 (before currentIndex 1) shifted currentIndex from 1 -> 0 cleanly
+    expect(updated.store.activeSession?.cardIds).toEqual(['c-1']);
+    expect(updated.store.activeSession?.currentIndex).toBe(0);
+  });
+
+  it('rejects missing note or invalid edit syntax without altering existing cards', () => {
+    const base = makeDeckStore();
+    const created = createClozeNote(
+      base,
+      'deck-1',
+      'Capital of [[France]]',
+      1_000,
+      'note-1',
+      () => 'c-1'
+    );
+    if (!created.ok) throw new Error('create failed');
+
+    expect(updateClozeNote(created.store, 'missing', '[[A]]')).toEqual({
+      ok: false,
+      error: 'Cloze note not found.',
+    });
+    expect(
+      updateClozeNote(created.store, 'note-1', 'No blanks anymore')
+    ).toEqual({
+      ok: false,
+      error: 'Cloze text must contain at least one [[blank]].',
+    });
+    expect(updateClozeNote(created.store, 'note-1', 'Broken [[unclosed')).toEqual({
       ok: false,
       error: 'Unclosed "[[" marker in cloze text.',
     });

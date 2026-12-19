@@ -1,6 +1,6 @@
-import { generateId } from './decks';
+import { generateId, removeCardsFromSession, type StoreMutationResult } from './decks';
 import { getInitialSchedule } from './leitner';
-import type { ClozeFlashcard, ClozeNote, LeitnerStore } from './types';
+import type { ClozeFlashcard, ClozeNote, Flashcard, LeitnerStore } from './types';
 
 export interface ParsedClozeBlank {
   blankKey: string;
@@ -194,6 +194,97 @@ export function createClozeNote(
       ...store,
       clozeNotes: [...store.clozeNotes, note],
       cards: [...store.cards, ...generatedCards],
+    },
+  };
+}
+
+/**
+ * Update a cloze note's text while preserving the box and nextReviewAt
+ * of unchanged blanks, creating Box-1 cards for new blanks, and removing deleted blanks.
+ */
+export function updateClozeNote(
+  store: LeitnerStore,
+  clozeNoteId: string,
+  newRawText: string,
+  now: number = Date.now(),
+  createCardId: () => string = generateId
+): StoreMutationResult {
+  const existingNote = store.clozeNotes.find((note) => note.id === clozeNoteId);
+  if (existingNote === undefined) {
+    return { ok: false, error: 'Cloze note not found.' };
+  }
+
+  const parsed = parseClozeText(newRawText);
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const existingByBlankKey = new Map<string, ClozeFlashcard>();
+  const existingCardIds: string[] = [];
+  for (const card of store.cards) {
+    if (card.kind === 'cloze' && card.clozeNoteId === clozeNoteId) {
+      existingByBlankKey.set(card.clozeBlankKey, card);
+      existingCardIds.push(card.id);
+    }
+  }
+
+  const schedule = getInitialSchedule(now);
+  const retainedIds = new Set<string>();
+  const nextNoteCards: ClozeFlashcard[] = parsed.blanks.map((blank) => {
+    const existing = existingByBlankKey.get(blank.blankKey);
+    if (existing !== undefined) {
+      retainedIds.add(existing.id);
+      return {
+        ...existing,
+        question: blank.questionText,
+        answer: blank.answer,
+      };
+    }
+
+    return {
+      id: createCardId(),
+      deckId: existingNote.deckId,
+      kind: 'cloze',
+      question: blank.questionText,
+      answer: blank.answer,
+      box: schedule.box,
+      nextReviewAt: schedule.nextReviewAt,
+      createdAt: now,
+      clozeNoteId,
+      clozeBlankKey: blank.blankKey,
+    };
+  });
+
+  const removedIds = new Set<string>(
+    existingCardIds.filter((id) => !retainedIds.has(id))
+  );
+
+  const nextCards: Flashcard[] = [];
+  let insertedUpdatedGroup = false;
+  for (const card of store.cards) {
+    if (card.kind === 'cloze' && card.clozeNoteId === clozeNoteId) {
+      if (!insertedUpdatedGroup) {
+        nextCards.push(...nextNoteCards);
+        insertedUpdatedGroup = true;
+      }
+      continue;
+    }
+    nextCards.push(card);
+  }
+  if (!insertedUpdatedGroup) {
+    nextCards.push(...nextNoteCards);
+  }
+
+  const trimmedRaw = newRawText.trim();
+  return {
+    ok: true,
+    store: {
+      ...store,
+      clozeNotes: store.clozeNotes.map((note) =>
+        note.id === clozeNoteId ? { ...note, rawText: trimmedRaw } : note
+      ),
+      cards: nextCards,
+      activeSession: removeCardsFromSession(store.activeSession, removedIds),
     },
   };
 }
