@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { getDeckStats } from '../domain/decks';
 import { useStore } from '../state/StoreContext';
+import { useNowOnNextDue } from '../state/useNowOnNextDue';
 import './DecksPage.css';
 
 /** Decks overview page: create, rename, delete decks and inspect card/due counts. */
@@ -17,7 +18,7 @@ export function DecksPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const now = Date.now();
+  const now = useNowOnNextDue(store.cards);
 
   function handleCreateDeck(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -197,7 +198,7 @@ export function DecksPage() {
                 )}
 
                 {isConfirmingDelete && (
-                  <div className="deck-confirm-box" role="alert">
+                  <div className="confirm-banner" role="alert">
                     <span>
                       Delete <strong>{deck.name}</strong> and all {stats.totalCards}{' '}
                       card(s)? This cannot be undone.

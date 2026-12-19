@@ -13,6 +13,7 @@ import {
 } from '../domain/study';
 import type { SessionSummary } from '../domain/types';
 import { useStore } from '../state/StoreContext';
+import { useNowOnNextDue } from '../state/useNowOnNextDue';
 import './StudyPage.css';
 
 interface CardTimerState {
@@ -40,6 +41,11 @@ export function StudyPage() {
   const activeSession = store.activeSession;
   const activeIndex = activeSession?.currentIndex ?? -1;
   const deck = store.decks.find((item) => item.id === deckId);
+  const deckCards =
+    deck !== undefined
+      ? store.cards.filter((card) => card.deckId === deck.id)
+      : [];
+  const now = useNowOnNextDue(deckCards);
   const currentCard =
     deck !== undefined &&
     activeSession !== null &&
@@ -223,11 +229,7 @@ export function StudyPage() {
       summary.wrongCount
     );
     const duration = formatSessionDuration(summary.startedAt, summary.endedAt);
-    const nowAfter = Date.now();
-    const remainingDue = getDueCardsSorted(
-      store.cards.filter((card) => card.deckId === deck.id),
-      nowAfter
-    );
+    const remainingDue = getDueCardsSorted(deckCards, now);
 
     return (
       <section className="card-panel study-container">
@@ -462,8 +464,6 @@ export function StudyPage() {
   }
 
   // Pre-start screen when no unfinished session exists
-  const now = Date.now();
-  const deckCards = store.cards.filter((card) => card.deckId === deck.id);
   const dueCards = getDueCardsSorted(deckCards, now);
 
   if (deckCards.length === 0) {

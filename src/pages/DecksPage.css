@@ -64,15 +64,12 @@
   flex: 1 1 220px;
 }
 
-.deck-confirm-box {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-danger-soft);
-  border: 1px solid var(--color-danger);
-  font-size: var(--text-sm);
+@media (max-width: 600px) {
+  .deck-actions {
+    width: 100%;
+  }
+
+  .deck-actions .btn {
+    flex: 1 1 auto;
+  }
 }

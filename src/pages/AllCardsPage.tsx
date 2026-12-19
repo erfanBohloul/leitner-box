@@ -13,6 +13,7 @@ import {
 import { LEITNER_BOXES } from '../domain/constants';
 import { isCardDue } from '../domain/leitner';
 import { useStore } from '../state/StoreContext';
+import { useNowOnNextDue } from '../state/useNowOnNextDue';
 import './AllCardsPage.css';
 
 interface TransferFeedback {
@@ -51,7 +52,7 @@ export function AllCardsPage() {
   });
   const [feedback, setFeedback] = useState<TransferFeedback | null>(null);
 
-  const now = Date.now();
+  const now = useNowOnNextDue(store.cards);
   const filteredCards = filterCards(store.cards, criteria, now);
   const filtersActive = hasActiveFilters(criteria);
 
@@ -283,15 +284,15 @@ export function AllCardsPage() {
           </button>
         </div>
       ) : (
-        <div className="all-cards-list">
+        <div className="card-list">
           {filteredCards.map((card) => {
             const due = isCardDue(card, now);
             const deckName = deckNameById.get(card.deckId) ?? 'Unknown Deck';
 
             return (
-              <article key={card.id} className="all-card-item">
-                <div className="all-card-meta">
-                  <div className="all-card-badges">
+              <article key={card.id} className="card-item">
+                <div className="card-item-meta">
+                  <div className="card-item-badges">
                     <span className="badge">{deckName}</span>
                     <span className="badge badge-box">Box {card.box}</span>
                     {card.kind === 'cloze' && (
@@ -308,14 +309,14 @@ export function AllCardsPage() {
                   </Link>
                 </div>
 
-                <div className="all-card-qa">
+                <div className="card-qa-grid">
                   <div>
-                    <span className="all-card-side-label">Question</span>
-                    <p className="all-card-side-text">{card.question}</p>
+                    <span className="card-side-label">Question</span>
+                    <p className="card-side-text">{card.question}</p>
                   </div>
                   <div>
-                    <span className="all-card-side-label">Answer</span>
-                    <p className="all-card-side-text">{card.answer}</p>
+                    <span className="card-side-label">Answer</span>
+                    <p className="card-side-text">{card.answer}</p>
                   </div>
                 </div>
               </article>

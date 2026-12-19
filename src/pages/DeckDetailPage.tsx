@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { parseClozeText } from '../domain/cloze';
 import { getDeckStats } from '../domain/decks';
 import { isCardDue } from '../domain/leitner';
 import { useStore } from '../state/StoreContext';
+import { useNowOnNextDue } from '../state/useNowOnNextDue';
 import './DeckDetailPage.css';
 
 type AddCardMode = 'standard' | 'cloze';
@@ -46,6 +47,11 @@ export function DeckDetailPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const deck = store.decks.find((item) => item.id === deckId);
+  const deckCards =
+    deck !== undefined
+      ? store.cards.filter((card) => card.deckId === deck.id)
+      : [];
+  const now = useNowOnNextDue(deckCards);
 
   if (deck === undefined) {
     return (
@@ -63,8 +69,6 @@ export function DeckDetailPage() {
     );
   }
 
-  const now = Date.now();
-  const deckCards = store.cards.filter((card) => card.deckId === deck.id);
   const deckClozeNotes = store.clozeNotes.filter(
     (note) => note.deckId === deck.id
   );
@@ -73,6 +77,14 @@ export function DeckDetailPage() {
     addMode === 'cloze' && clozeText.trim().length > 0
       ? parseClozeText(clozeText)
       : null;
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setAddMode((prev) => (prev === 'standard' ? 'cloze' : 'standard'));
+      setCreateError(null);
+    }
+  }
 
   function handleCreateStandard(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -198,16 +210,19 @@ export function DeckDetailPage() {
       </div>
 
       <div className="card-form">
-        <div className="flashcard-meta">
+        <div className="card-item-meta">
           <h2 className="card-form-title">Add Flashcard</h2>
           <div className="card-mode-tabs" role="tablist" aria-label="Card creation mode">
             <button
               type="button"
+              id="tab-standard-card"
               role="tab"
               aria-selected={addMode === 'standard'}
+              aria-controls="panel-add-card"
               className={
                 addMode === 'standard' ? 'btn btn-sm mode-tab-active' : 'btn btn-sm'
               }
+              onKeyDown={handleTabKeyDown}
               onClick={() => {
                 setAddMode('standard');
                 setCreateError(null);
@@ -217,11 +232,14 @@ export function DeckDetailPage() {
             </button>
             <button
               type="button"
+              id="tab-cloze-card"
               role="tab"
               aria-selected={addMode === 'cloze'}
+              aria-controls="panel-add-card"
               className={
                 addMode === 'cloze' ? 'btn btn-sm mode-tab-active' : 'btn btn-sm'
               }
+              onKeyDown={handleTabKeyDown}
               onClick={() => {
                 setAddMode('cloze');
                 setCreateError(null);
@@ -232,6 +250,13 @@ export function DeckDetailPage() {
           </div>
         </div>
 
+        <div
+          id="panel-add-card"
+          role="tabpanel"
+          aria-labelledby={
+            addMode === 'standard' ? 'tab-standard-card' : 'tab-cloze-card'
+          }
+        >
         {addMode === 'standard' ? (
           <form className="card-edit-form" onSubmit={handleCreateStandard} noValidate>
             <label className="field">
@@ -320,12 +345,13 @@ export function DeckDetailPage() {
             </div>
           </form>
         )}
+        </div>
       </div>
 
       {deckClozeNotes.length > 0 && (
         <section className="cloze-notes-section">
           <h2 className="section-heading">Cloze Notes ({deckClozeNotes.length})</h2>
-          <div className="cloze-notes-list">
+          <div className="card-list">
             {deckClozeNotes.map((note) => {
               const linkedCount = deckCards.filter(
                 (card) => card.kind === 'cloze' && card.clozeNoteId === note.id
@@ -334,8 +360,8 @@ export function DeckDetailPage() {
               const isConfirmingNoteDelete = confirmDeleteNoteId === note.id;
 
               return (
-                <article key={note.id} className="cloze-note-item">
-                  <div className="flashcard-meta">
+                <article key={note.id} className="card-item">
+                  <div className="card-item-meta">
                     <span className="badge">
                       {linkedCount} {linkedCount === 1 ? 'blank card' : 'blank cards'}
                     </span>
@@ -412,7 +438,7 @@ export function DeckDetailPage() {
                   )}
 
                   {isConfirmingNoteDelete && (
-                    <div className="card-confirm-box" role="alert">
+                    <div className="confirm-banner" role="alert">
                       <span>
                         Delete this cloze note and all {linkedCount} generated card(s)?
                       </span>
@@ -453,7 +479,7 @@ export function DeckDetailPage() {
           <p>No flashcards in this deck yet. Add one using the form above.</p>
         </div>
       ) : (
-        <div className="cards-list">
+        <div className="card-list">
           {deckCards.map((card) => {
             const due = isCardDue(card, now);
             const isEditing = editingCardId === card.id;
@@ -464,9 +490,9 @@ export function DeckDetailPage() {
                 : undefined;
 
             return (
-              <article key={card.id} className="flashcard-item">
-                <div className="flashcard-meta">
-                  <div className="flashcard-badges">
+              <article key={card.id} className="card-item">
+                <div className="card-item-meta">
+                  <div className="card-item-badges">
                     <span className="badge badge-box">Box {card.box}</span>
                     {card.kind === 'cloze' && <span className="badge">Cloze</span>}
                     <span className={due ? 'badge badge-due' : 'badge'}>
@@ -570,20 +596,20 @@ export function DeckDetailPage() {
                     </div>
                   </form>
                 ) : (
-                  <div className="flashcard-qa">
+                  <div className="card-qa-grid">
                     <div>
-                      <span className="flashcard-side-label">Question</span>
-                      <p className="flashcard-side-text">{card.question}</p>
+                      <span className="card-side-label">Question</span>
+                      <p className="card-side-text">{card.question}</p>
                     </div>
                     <div>
-                      <span className="flashcard-side-label">Answer</span>
-                      <p className="flashcard-side-text">{card.answer}</p>
+                      <span className="card-side-label">Answer</span>
+                      <p className="card-side-text">{card.answer}</p>
                     </div>
                   </div>
                 )}
 
                 {isConfirmingDelete && (
-                  <div className="card-confirm-box" role="alert">
+                  <div className="confirm-banner" role="alert">
                     <span>Delete this flashcard?</span>
                     <div className="card-form-actions">
                       <button

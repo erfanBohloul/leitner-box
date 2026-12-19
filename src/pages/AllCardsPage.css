@@ -10,6 +10,11 @@
   overflow: hidden;
 }
 
+.file-import-label:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .file-import-input {
   position: absolute;
   inset: 0;
@@ -38,7 +43,7 @@
 
 .filters-panel {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
   gap: var(--space-3);
   padding: var(--space-4);
   border: 1px solid var(--color-border);
@@ -69,54 +74,12 @@
   margin-bottom: var(--space-4);
 }
 
-.all-cards-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
+@media (max-width: 600px) {
+  .transfer-actions {
+    width: 100%;
+  }
 
-.all-card-item {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
-  background-color: var(--color-bg);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.all-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.all-card-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.all-card-qa {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--space-3);
-}
-
-.all-card-side-label {
-  display: block;
-  font-size: var(--text-xs);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--color-text-muted);
-  margin-bottom: var(--space-1);
-}
-
-.all-card-side-text {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
+  .transfer-actions .btn {
+    flex: 1 1 auto;
+  }
 }

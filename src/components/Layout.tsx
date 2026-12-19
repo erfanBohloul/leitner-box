@@ -22,6 +22,9 @@ export function Layout({ children }: LayoutProps) {
 
   return (
     <div className="app-shell">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       <header className="app-header">
         <div className="app-header-inner">
           <NavLink to="/" className="brand-link">
@@ -50,7 +53,7 @@ export function Layout({ children }: LayoutProps) {
           </nav>
         </div>
       </header>
-      <main className="app-main">
+      <main id="main-content" className="app-main" tabIndex={-1}>
         {warnings.length > 0 && (
           <div className="storage-alert" role="alert">
             <div className="storage-alert-content">

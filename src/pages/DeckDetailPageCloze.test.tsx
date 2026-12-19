@@ -40,7 +40,11 @@ describe('DeckDetailPage UI: Cloze cards creation, smart edit, and deletion', ()
 
     renderDeckDetail('deck-1');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Cloze Card' }));
+    // Verify skip link and keyboard arrow navigation between Standard and Cloze tabs
+    expect(screen.getByRole('link', { name: 'Skip to main content' })).toBeTruthy();
+    const standardTab = screen.getByRole('tab', { name: 'Standard Card' });
+    fireEvent.keyDown(standardTab, { key: 'ArrowRight' });
+    expect(screen.getByLabelText('Cloze Text')).toBeTruthy();
 
     // Reject invalid unclosed marker
     const clozeInput = screen.getByLabelText('Cloze Text');
