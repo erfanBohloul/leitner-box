@@ -1,3 +1,7 @@
+import { generateId } from './decks';
+import { getInitialSchedule } from './leitner';
+import type { ClozeFlashcard, ClozeNote, LeitnerStore } from './types';
+
 export interface ParsedClozeBlank {
   blankKey: string;
   answer: string;
@@ -8,6 +12,15 @@ export interface ParsedClozeBlank {
 
 export type ParseClozeResult =
   | { ok: true; blanks: ParsedClozeBlank[] }
+  | { ok: false; error: string };
+
+export type CreateClozeResult =
+  | {
+      ok: true;
+      store: LeitnerStore;
+      note: ClozeNote;
+      cards: ClozeFlashcard[];
+    }
   | { ok: false; error: string };
 
 type ClozeSegment =
@@ -129,4 +142,58 @@ export function parseClozeText(rawText: string): ParseClozeResult {
   }
 
   return { ok: true, blanks };
+}
+
+/**
+ * Create a cloze note and one independent Box-1 flashcard per `[[...]]` blank.
+ */
+export function createClozeNote(
+  store: LeitnerStore,
+  deckId: string,
+  rawText: string,
+  now: number = Date.now(),
+  noteId: string = generateId(),
+  createCardId: () => string = generateId
+): CreateClozeResult {
+  const deckExists = store.decks.some((deck) => deck.id === deckId);
+  if (!deckExists) {
+    return { ok: false, error: 'Deck not found.' };
+  }
+
+  const parsed = parseClozeText(rawText);
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const note: ClozeNote = {
+    id: noteId,
+    deckId,
+    rawText: rawText.trim(),
+    createdAt: now,
+  };
+
+  const schedule = getInitialSchedule(now);
+  const generatedCards: ClozeFlashcard[] = parsed.blanks.map((blank) => ({
+    id: createCardId(),
+    deckId,
+    kind: 'cloze',
+    question: blank.questionText,
+    answer: blank.answer,
+    box: schedule.box,
+    nextReviewAt: schedule.nextReviewAt,
+    createdAt: now,
+    clozeNoteId: note.id,
+    clozeBlankKey: blank.blankKey,
+  }));
+
+  return {
+    ok: true,
+    note,
+    cards: generatedCards,
+    store: {
+      ...store,
+      clozeNotes: [...store.clozeNotes, note],
+      cards: [...store.cards, ...generatedCards],
+    },
+  };
 }

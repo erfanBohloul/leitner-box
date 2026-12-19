@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { parseClozeText } from './cloze';
+import { createEmptyStore } from './constants';
+import { createDeck } from './decks';
+import { createClozeNote, parseClozeText } from './cloze';
+import type { LeitnerStore } from './types';
+
+function makeDeckStore(): LeitnerStore {
+  const res = createDeck(createEmptyStore(), 'Geography', 1_000, 'deck-1');
+  if (!res.ok) throw new Error('setup failed');
+  return res.store;
+}
 
 describe('cloze Stage 1: parser', () => {
   it('parses single and multiple [[...]] blanks into isolated questions and answers', () => {
@@ -72,6 +81,80 @@ describe('cloze Stage 1: parser', () => {
     expect(parseClozeText('Nested [[outer [[inner]]]]')).toEqual({
       ok: false,
       error: 'Nested "[[" markers are not supported.',
+    });
+  });
+});
+
+describe('cloze Stage 2: create', () => {
+  it('creates a cloze note and one immediately-due Box 1 card per blank', () => {
+    const base = makeDeckStore();
+    let seq = 0;
+    const nextCardId = () => {
+      seq += 1;
+      return `card-${seq}`;
+    };
+
+    const created = createClozeNote(
+      base,
+      'deck-1',
+      '  The capital of [[France]] is [[Paris]].  ',
+      5_000,
+      'note-1',
+      nextCardId
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    expect(created.note).toEqual({
+      id: 'note-1',
+      deckId: 'deck-1',
+      rawText: 'The capital of [[France]] is [[Paris]].',
+      createdAt: 5_000,
+    });
+    expect(created.cards).toEqual([
+      {
+        id: 'card-1',
+        deckId: 'deck-1',
+        kind: 'cloze',
+        question: 'The capital of [...] is Paris.',
+        answer: 'France',
+        box: 1,
+        nextReviewAt: 5_000,
+        createdAt: 5_000,
+        clozeNoteId: 'note-1',
+        clozeBlankKey: 'France#0',
+      },
+      {
+        id: 'card-2',
+        deckId: 'deck-1',
+        kind: 'cloze',
+        question: 'The capital of France is [...].',
+        answer: 'Paris',
+        box: 1,
+        nextReviewAt: 5_000,
+        createdAt: 5_000,
+        clozeNoteId: 'note-1',
+        clozeBlankKey: 'Paris#0',
+      },
+    ]);
+    expect(created.store.clozeNotes).toHaveLength(1);
+    expect(created.store.cards).toHaveLength(2);
+  });
+
+  it('rejects missing deck or invalid cloze syntax without modifying store', () => {
+    const base = makeDeckStore();
+
+    expect(createClozeNote(base, 'missing-deck', '[[A]]', 1_000, 'n1')).toEqual({
+      ok: false,
+      error: 'Deck not found.',
+    });
+    expect(createClozeNote(base, 'deck-1', 'No blanks here', 1_000, 'n1')).toEqual({
+      ok: false,
+      error: 'Cloze text must contain at least one [[blank]].',
+    });
+    expect(createClozeNote(base, 'deck-1', 'Unclosed [[blank', 1_000, 'n1')).toEqual({
+      ok: false,
+      error: 'Unclosed "[[" marker in cloze text.',
     });
   });
 });

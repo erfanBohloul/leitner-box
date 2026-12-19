@@ -24,7 +24,8 @@ export interface DeckStats {
   dueCards: number;
 }
 
-function generateId(): string {
+/** Generate a unique identifier for client-side entities. */
+export function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
