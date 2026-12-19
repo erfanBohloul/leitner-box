@@ -8,6 +8,9 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  importStoreFromJson as importStoreFromJsonAction,
+} from '../domain/cardsTransfer';
+import {
   createDeck as createDeckAction,
   createStandardCard as createStandardCardAction,
   deleteCard as deleteCardAction,
@@ -44,6 +47,10 @@ export type EndEarlyResult =
   | { ok: true; summary: SessionSummary }
   | { ok: false; error: string };
 
+export type ImportActionResult =
+  | { ok: true; importedDecks: number; importedCards: number }
+  | { ok: false; error: string };
+
 interface StoreContextValue {
   store: LeitnerStore;
   warnings: readonly string[];
@@ -69,6 +76,7 @@ interface StoreContextValue {
     options?: AnswerCardOptions
   ) => AnswerResult;
   endStudySessionEarly: () => EndEarlyResult;
+  importFromJson: (rawJson: string) => ImportActionResult;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -233,6 +241,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [commitStore]);
 
+  const importFromJson = useCallback(
+    (rawJson: string): ImportActionResult => {
+      const result = importStoreFromJsonAction(storeRef.current, rawJson);
+      if (!result.ok) {
+        return result;
+      }
+      commitStore(result.store);
+      return {
+        ok: true,
+        importedDecks: result.importedDecks,
+        importedCards: result.importedCards,
+      };
+    },
+    [commitStore]
+  );
+
   const dismissWarnings = useCallback(() => {
     setWarnings([]);
     setSaveError(null);
@@ -257,6 +281,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         startStudySession,
         answerCurrentCard,
         endStudySessionEarly,
+        importFromJson,
       }}
     >
       {children}
